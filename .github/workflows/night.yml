@@ -9,7 +9,7 @@ on:
     - cron: "40 3 * * *" # Arch's archive has the new day by then
   push:
     branches: [main]
-    paths: ["build/ours/**", "build/robot/*.sh", "build/robot/desk/**", ".github/workflows/night.yml"] # a change to GlOS itself, made by build/robot/fix.sh, or to the robot
+    paths: ["build/ours/**", "build/robot/*.sh", "build/robot/secure.py", "build/robot/desk/**", ".github/workflows/night.yml"] # a change to GlOS itself, made by build/robot/fix.sh, or to the robot
   workflow_dispatch:
 permissions:
   contents: write
@@ -47,7 +47,7 @@ jobs:
           sudo docker run --rm --privileged \
             -v "$PWD:/glos" -v /mnt/robot:/var/tmp/glos-robot -v /mnt/cache:/var/cache/pacman/pkg -v "$RUNNER_TEMP/robot.asc:/robot.asc:ro" \
             -e GLOS_ROBOT=/robot.asc -e GLOS_PLACE="https://github.com/$GH_REPO/releases/download/day-%" $([ ! -d last ] || echo -e GLOS_LAST=/glos/last) \
-            archlinux:latest bash -c 'pacman -Syu --noconfirm --needed arch-install-scripts btrfs-progs gnupg curl >/dev/null && bash /glos/build/robot/night.sh'
+            archlinux:latest bash -c 'pacman -Syu --noconfirm --needed arch-install-scripts btrfs-progs gnupg curl python >/dev/null && bash /glos/build/robot/night.sh'
       - name: Tell what happened
         if: always()
         run: |

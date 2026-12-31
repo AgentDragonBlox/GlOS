@@ -1,0 +1,13 @@
+[Unit]
+Description=Security updates for GlOS
+Wants=network-online.target
+After=network-online.target NetworkManager.service
+
+[Service]
+# Not oneshot: only what counts as started gets the chance to finish when the computer is turned off.
+Type=exec
+ExecStart=/usr/lib/glos/glos-days guard
+ExecStop=/usr/lib/glos/glos-days finish
+TimeoutStopSec=20min
+Nice=10
+IOSchedulingClass=idle

@@ -27,17 +27,19 @@ SetPage {
         picture: ["failed", "offline", "untrusted", "nowhere"].includes(Updates.state) || Updates.since || page.count > 0 || !Settings.all.checkedAt ? "icons/set-shield.png" : "icons/set-done.png"
         head: Updates.state === "installing" ? "Installing updates" : Updates.state === "looking" ? "Looking for updates" : Updates.state === "restart" ? "Restart to finish" : Updates.state === "failed" ? "The update did not finish" : Updates.state === "offline" ? "No answer from the internet"
             : Updates.state === "untrusted" ? "This update could not be trusted" : Updates.state === "nowhere" ? "No updates yet"
-            : page.count ? (page.count === 1 ? "1 update is ready" : page.count + " updates are ready") : Settings.all.checkedAt ? "GlOS is up to date" : "See if anything is new"
+            : page.count ? (Updates.level === "critical" ? "Critical security update" : Updates.level === "important" ? "Important security update" : "Update available") : Settings.all.checkedAt ? "GlOS is up to date" : "See if anything is new"
         text: Updates.state === "installing" ? Updates.now + "\u2026 You can keep working, but leave the computer on." : Updates.state === "restart" ? "The new version starts the next time you turn the computer on." : Updates.state === "failed" ? "Check the connection and the free space, then try again."
             : Updates.state === "untrusted" ? "Its signature is wrong, so nothing was changed. Try again tomorrow." : Updates.state === "nowhere" ? "GlOS is not online yet. Updates come here once it is."
             : Updates.left && page.count ? "You went back from this version. A newer one comes when it has passed the tests."
+            : Updates.repairs.length && page.count ? "Closes security holes in " + Updates.repaired() + "."
             : Updates.since && !page.count ? "Nothing newer has passed the tests since " + Qt.formatDate(new Date(Updates.since), "d MMMM") + "." : page.looked
         PageButton { visible: !page.busy && Updates.state !== "restart" && Updates.state !== "nowhere"; blue: page.count === 0; name: page.count ? "Look again" : "Check now"; onUsed: Updates.check() }
         PageButton { visible: Updates.state === "restart"; blue: true; name: "Restart"; onUsed: Copies.startAgain() }
         PageButton { visible: !page.busy && page.count > 0 && Updates.state !== "restart"; blue: true; name: "Install"; onUsed: Updates.install() }
     }
     SetGroup {
-        SetRow { name: "Look every day"; help: "Tells you when something is ready. You choose when to install."; Flip { name: "Look every day"; on: Settings.all.updateLook ?? true; onUsed: Settings.set("updateLook", !on) } }
+        SetRow { name: "Look every day"; help: "Tells you when an update is available."; Flip { name: "Look every day"; on: Settings.all.updateLook ?? true; onUsed: Settings.set("updateLook", !on) } }
+        SetRow { name: "Install security updates automatically"; help: "Critical ones right away, others after a week without updates."; Flip { name: "Install security updates automatically"; on: Updates.alone; onUsed: Updates.leave(!on) } }
     }
     SetGroup {
         title: "Ready to install"

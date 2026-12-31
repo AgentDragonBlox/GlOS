@@ -1,4 +1,4 @@
-units="glos-copies.service glos-proven.path glos-volumes.service glos-clock.path"
+units="glos-copies.service glos-proven.path glos-volumes.service glos-clock.path glos-guard.timer"
 post_install() {
 	systemctl -q enable $units
 	plymouth-set-default-theme glos

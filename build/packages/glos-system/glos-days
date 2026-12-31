@@ -3,6 +3,10 @@
 # desktop. Only when that worked does it sign a small list, the "day". This script moves the computer from one day to the next.
 #   look          for whoever is signed in: names what would change, and changes nothing
 #   take [apps]   as root: gets everything first, checks it, and only then installs it
+#   all [apps]    as root: the same with the drivers this computer needs. Ends with 10 when it should start again afterwards
+#   guard         as root, every three hours by itself: installs a day that repairs a security hole when it cannot wait.
+#                 That is a critical one, or any at all when this computer has not been brought up to date for a week
+#   alone yes|no  as root: whether guard may install
 #   from ADDRESS  as root: where the days are published
 #   now           says which day this is
 # Two keys. The owner's is part of GlOS and never leaves their computer: it says which robots may sign days (glos-keys).
@@ -13,6 +17,8 @@ export PATH=/usr/bin LC_ALL=C.UTF-8
 umask 022
 owner=/usr/share/pacman/keyrings/glos.gpg
 state=/var/lib/glos
+told=/run/glos/guard # one line for the desktop: waiting, installing, restart or done, how bad it is, and the number of the day
+WEEK=$((7 * 86400))
 fail() { echo "$1" >&2; exit "${2:-1}"; }
 
 setting() { # place or mirror. What somebody chose for this computer wins.
@@ -75,6 +81,12 @@ sync_lists() { # words to put in front of pacman
 	sums || return 5
 }
 
+repairs() { # which packages here have a hole that this day repairs: LEVEL PACKAGE, the worst first
+	local level name fixed have
+	awk 'NR == FNR { have[$1] = $2; next } $1 == "fix" && $2 ~ /^(critical|important|some)$/ && $4 ~ /^[A-Za-z0-9.:_+-]+$/ && $3 in have { print $2, $3, $4, have[$3] }' <(pacman -Q) "$dir/glos-day" \
+		| while read -r level name fixed have; do (($(vercmp "$have" "$fixed") >= 0)) || echo "$level $name"; done | awk '!seen[$2]++'
+}
+
 look() {
 	local made
 	dir=${XDG_CACHE_HOME:-$HOME/.cache}/glos/packages
@@ -89,6 +101,8 @@ look() {
 	pacman --config "$dir/pacman.conf" --dbpath "$dir" -Qu 2>/dev/null | grep -v '\[ignored\]' | cut -d' ' -f1 || true
 	# Two things worth saying: this is the version somebody just went back from, and nothing has passed for weeks.
 	[[ $(number "$dir/glos-day") != "$(cat $state/left 2>/dev/null)" ]] || echo "#left"
+	echo "#day $(number "$dir/glos-day")"
+	repairs | sed 's/^/#repairs /'
 	made=$(field made "$dir/glos-day")
 	[[ ! $made =~ ^[0-9]+$ ]] || (($(date +%s) - made < 14 * 86400)) || echo "#since $made"
 }
@@ -121,12 +135,15 @@ put_back() {
 		fi
 		rm -rf /run/glos/days-before
 	fi
+	rm -f /run/glos/changing
 	exit "$code"
 }
 take() {
 	local new=1
 	dir=/var/cache/glos-days
 	mkdir -p $dir $state /run/glos
+	exec 8>/run/glos/days.lock
+	flock -n 8 || fail "Updates are being installed already."
 	place=$(setting place)
 	if [[ -z $place ]]; then exec pacman -Syu --needed --noconfirm --noprogressbar "$@"; fi
 	echo ":: Synchronizing with the newest day"
@@ -145,17 +162,79 @@ take() {
 	mv /run/glos/days-half /run/glos/days-before # glos-copies puts these in the copy it takes, so an earlier version keeps its own day
 	trap put_back EXIT
 	trap 'exit 1' TERM INT HUP
+	touch /run/glos/changing # from here on it must not be broken off
 	cp $dir/{mirrorlist,glos-mirrorlist} /etc/pacman.d/
 	cp $dir/sync/{core,extra,multilib,glos}.db /var/lib/pacman/sync/
 	pacman -Su --needed --noconfirm --noprogressbar "$@"
 	cp $dir/glos-day $state/day
-	rm -f $state/left
+	rm -f $state/left $told
 	# Earlier versions are whole copies, so the old packages are of no use to them.
 	pacman -Sc --noconfirm &>/dev/null || true
 }
 
+all() {
+	local before was drivers
+	live() { pacman -Q linux hyprland hyprglass glos-shell glos-ui quickshell qt6-base mesa glibc systemd nvidia-utils 2>/dev/null || true; }
+	before=$(readlink -f "/usr/lib/modules/$(uname -r)" || true)
+	was=$(live)
+	# A card that was put in since the last time gets its driver too.
+	mapfile -t drivers < <(/usr/lib/glos/glos-drivers list 2>/dev/null)
+	/usr/lib/glos/glos-drivers ready 2>/dev/null || true
+	"$0" take "${drivers[@]}" "$@" || exit $?
+	# 10: what is running right now was replaced, so the computer should start again.
+	[[ (-z $before || -d $before) && $(live) == "$was" ]] || exit 10
+}
+
+tell() { echo "$*" >$told.new; mv $told.new $told; }
+strong() { # enough in the battery, and not on a phone's internet
+	local at
+	for at in /sys/class/power_supply/*; do
+		[[ $(cat "$at/type" 2>/dev/null) == Battery && $(cat "$at/scope" 2>/dev/null) != Device && $(cat "$at/status" 2>/dev/null) == Discharging ]] || continue
+		(($(cat "$at/capacity" 2>/dev/null || echo 100) >= 40)) || return 1
+	done
+	at=$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered 2>/dev/null || true)
+	[[ $at != "u 1" && $at != "u 3" ]]
+}
+guard() {
+	local n worst last code=0
+	# Not while an earlier version is tried or about to start, and not from the stick.
+	[[ $(findmnt -no FSROOT /) == /@ && ! -e /run/glos/restart ]] || exit 0
+	[[ ! $(cat $told 2>/dev/null) =~ ^restart ]] || exit 0
+	place=$(setting place)
+	[[ -n $place ]] || exit 0
+	dir=/var/cache/glos-days/guard
+	mkdir -p $dir $state /run/glos
+	fetch || exit 0 # Settings says so when somebody looks
+	n=$(number $dir/glos-day)
+	worst=$(repairs | awk 'NR == 1 { print $1 }')
+	if (($n <= $(number $state/day))) || [[ -z $worst || $n == "$(cat $state/left 2>/dev/null)" ]]; then rm -f $told; exit 0; fi
+	last=$( (stat -c %Y $state/day $state/left 2>/dev/null || true) | sort -n | tail -1) # going back counts as well: whoever did wants to stay there for now
+	if [[ $(cat /etc/glos/alone 2>/dev/null) == no ]] || { [[ $worst != critical ]] && (($(date +%s) - ${last:-0} < WEEK)); } || ! strong; then
+		tell "waiting $worst $n"; exit 0
+	fi
+	tell "installing $worst $n"
+	(all) || code=$?
+	case $code in
+	0) tell "done $worst $n" ;;
+	10) tell "restart $worst $n" ;;
+	*) tell "waiting $worst $n"; exit 1 ;;
+	esac
+}
+finish() { # the computer is being turned off: not before what has begun is done
+	while [[ -e /run/glos/changing && -n ${MAINPID:-} && -d /proc/$MAINPID ]]; do sleep 1; done
+}
+
 case ${1:-} in
 look) look ;;
+all) ((EUID == 0)) || fail "Only for root"; all "${@:2}" ;;
+guard) ((EUID == 0)) || fail "Only for root"; guard ;;
+finish) finish ;;
+alone)
+	((EUID == 0)) || fail "Only for root"
+	[[ ${2:-} == yes || ${2:-} == no ]] || fail "yes or no"
+	mkdir -p /etc/glos
+	echo "$2" >/etc/glos/alone
+	;;
 take) ((EUID == 0)) || fail "Only for root"; take "${@:2}" ;;
 from)
 	((EUID == 0)) || fail "Only for root"
@@ -165,5 +244,5 @@ from)
 	mv /etc/glos/updates.new /etc/glos/updates
 	;;
 now) printf '%s of %s\n' "$(number $state/day)" "$(field arch $state/day)" ;;
-*) fail "glos-days look | take | from ADDRESS | now" ;;
+*) fail "glos-days look | take | all | guard | alone yes|no | from ADDRESS | now" ;;
 esac

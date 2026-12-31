@@ -196,6 +196,21 @@ together() { # does all of GlOS fit, and does a computer with the last day get h
 	pacman --config $work/pacman.conf --dbpath $fit/up -Su --noconfirm --print --print-format '%n %v' >$work/changes 2>$work/changes.log </dev/null || { tail -8 $work/changes.log; fail "A computer with the last day could not be brought to this one"; return 1; }
 	say "$(grep -c . $work/changes || true) packages change since the last day"
 }
+secure() { # what the day repairs, so a computer knows when it is urgent. Without an answer the day goes out all the same
+	local lists=$work/lists name was
+	rm -rf /var/tmp/glos-robot/lists; mkdir -p "$lists/${day//\//}"
+	for name in core extra multilib; do cp $work/fit/db/sync/$name.db "$lists/${day//\//}/"; done
+	was=$day; [[ -z $last ]] || was=$(field arch $work/last-day)
+	if name=$(GLOS_LISTS=$lists timeout 900 python3 "$here/secure.py" "$archive" "$day" "$was" $out ${last:+"$last"} 2>$work/secure.log) && mv $out/fixes $work/fixes; then
+		say "$name"
+	else
+		tail -3 $work/secure.log
+		say "Security: could not be looked at tonight. What was known stays"
+		rm -f $out/fixes $out/secure.json
+		[[ ! -f $last/secure.json ]] || cp "$last/secure.json" $out/
+		grep '^fix ' $work/last-day >$work/fixes 2>/dev/null || true
+	fi
+}
 attempt() { # [held]
 	gone
 	forget_ours # the first try may have left packages with the same names
@@ -244,10 +259,12 @@ fi
 
 # ---- It worked. The day is what a computer needs to know to become exactly what was tried here.
 cp "$build/ours/glos-keys" "$build/ours/list-ours" $out/
+secure
 {
 	printf 'glos-day 1\nnumber %s\nmade %s\narch %s\npackages %s\n' "$n" "$(date +%s)" "$day" "${place//%/$n}"
 	for name in core extra multilib glos; do echo "$name $(sha256sum $work/fit/db/sync/$name.db | cut -d' ' -f1)"; done
 	[[ ! -f $out/notes.md ]] || echo "held $(version hyprland)"
+	cat $work/fixes
 } >$work/glos-day
 gpg --homedir $work/robot --batch --yes --sign --output $out/glos-day $work/glos-day
 say "NEW DAY $n"

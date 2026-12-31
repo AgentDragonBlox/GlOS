@@ -192,6 +192,7 @@ Every night a robot takes the newest Arch, builds the glass for it and starts Gl
 |---|---|
 | `robot/night.sh` | One night, from start to the finished folder `out` |
 | `robot/desk/try.sh` | The pretend computer and its test |
+| `robot/secure.py` | Which packages of tonight close a security hole, and how bad it was |
 | `robot/keys.sh` | Makes the keys and says which robots may sign |
 | `robot/fix.sh` | Puts your own changes into `ours`, signed by you |
 | `packages/glos-system/glos-days` | The part on every computer: looks, checks, installs |
@@ -200,6 +201,8 @@ Every night a robot takes the newest Arch, builds the glass for it and starts Gl
 - **When a new Hyprland does not work**, the robot tries again with the last good one. Everything else still goes out, and it opens an issue that says what happened.
 - **Two keys.** Yours says which robots may sign and signs GlOS's own packages. It stays in the test machine (`~/.glos-update-key`). Never put it in the project, on GitHub or in a message. The robot has a key of its own; if that is ever stolen, `keys.sh allow` with the next number and a new robot shuts the old one out.
 - **What a computer refuses:** a wrong signature, a robot that is not allowed, a changed list or package, an older list of robots. It gets everything first and changes nothing until all of it has been checked.
+- **Security.** `secure.py` asks Debian, Alpine, Arch, Mozilla and CISA what was repaired in which version, and the public record of each hole how bad it is. The day then says `fix critical zlib 1:1.4`: whoever has an older one has the hole. Critical means used in attacks already, or called so by those who make the program. When a list does not answer, the day goes out all the same and the report says so.
+- **On a computer** `glos-days guard` looks every three hours (`glos-guard.timer`). It installs a critical one right away, and any other security update when the computer has had no update for a week. Always the whole day, because only that was tried. Not with less than 40% battery, on a phone's internet, while an earlier version is tried, or when somebody just went back from that day. It never restarts the computer. Settings, Updates turns it off (`/etc/glos/alone`).
 - **Without an address** in `packages/glos-system/updates`, GlOS says "No updates yet".
 
 ### Your own change goes out

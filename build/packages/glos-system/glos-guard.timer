@@ -1,0 +1,10 @@
+[Unit]
+Description=Looks for security updates of GlOS
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=3h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

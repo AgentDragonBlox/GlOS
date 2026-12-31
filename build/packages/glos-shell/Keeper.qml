@@ -113,11 +113,28 @@ Scope {
     Timer {
         interval: 3600000; repeat: true
         running: true
-        onTriggered: if (Settings.all.updateLook !== false && !Copies.now && !Copies.restart && Date.now() - (Settings.all.checkedAt ?? 0) > 86400000) Updates.check()
+        onTriggered: if (Settings.all.updateLook !== false && !Copies.now && !Copies.restart && Updates.state !== "restart" && Date.now() - (Settings.all.checkedAt ?? 0) > 86400000) Updates.check()
     }
+    property var offer: null // the message about it, which goes once there is nothing left to do
+    function offered(notice: var): void { if (offer) Notices.drop(offer); if (notice) Notices.add(notice); offer = notice; }
+    readonly property bool settled: Updates.state === "installing" || Updates.state === "restart" || !(Settings.all.updatesReady > 0) // Settings may have installed it
+    onSettledChanged: if (settled) offered(null)
     Connections {
         target: Updates
-        function onFound(count) { Notices.tell(count === 1 ? "1 update is ready" : count + " updates are ready", "Open Settings, Updates to install.", "settings", "") }
+        // Once for every new version. A security update that matters stays until somebody deals with it, also over a full screen.
+        function onFound() {
+            const holes = Updates.level + " " + Updates.repairs.join(" "), strong = Updates.level === "critical" || Updates.level === "important";
+            const install = { text: "Install", invoke: () => Updates.install() }, go = () => Apps.settings("Updates");
+            if (strong && Settings.all.toldHoles !== holes)
+                keeper.offered({ title: Updates.level === "critical" ? "Critical security update" : "Important security update", text: "For " + Updates.repaired() + ". Install it soon.", picture: "icons/set-shield.png", actions: [install], urgent: true, stay: 0, go: go });
+            else if (Settings.all.toldDay !== Updates.day)
+                keeper.offered({ title: "Update available", text: "", icon: "settings", actions: [install], urgent: false, stay: 10000, go: go });
+            Settings.set("toldDay", Updates.day);
+            if (strong) Settings.set("toldHoles", holes);
+        }
+        function onGuarded(restart) {
+            Notices.add({ title: "Security update installed", text: restart ? "Restart when it suits you, to use it." : "", picture: "icons/set-shield.png", actions: restart ? [{ text: "Restart", invoke: () => Copies.startAgain() }] : [], urgent: restart, stay: 10000, go: () => Apps.settings("Updates") });
+        }
     }
     readonly property bool trying: Copies.now > 0 && !Copies.restart // named here so the list is there in time
     Timer { // once, when the desktop is up

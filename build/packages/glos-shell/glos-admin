@@ -19,15 +19,10 @@ update | games) # games: Steam comes along, for someone who took it off before
 	newest
 	extra=()
 	[[ $1 == update ]] || extra=(glos-games)
-	before=$(readlink -f "/usr/lib/modules/$(uname -r)" || true)
-	live() { pacman -Q linux hyprland hyprglass glos-shell glos-ui quickshell qt6-base mesa glibc systemd nvidia-utils 2>/dev/null || true; }
-	was=$(live)
-	# A card that was put in since the last time gets its driver too.
-	mapfile -t drivers < <(/usr/lib/glos/glos-drivers list 2>/dev/null)
-	/usr/lib/glos/glos-drivers ready 2>/dev/null
-	/usr/lib/glos/glos-days take "${drivers[@]}" "${extra[@]}"
-	# 10: what is running right now was replaced, so the computer should start again.
-	[[ (-z $before || -d $before) && $(live) == "$was" ]] || exit 10
+	exec /usr/lib/glos/glos-days all "${extra[@]}" # ends with 10 when the computer should start again
+	;;
+alone) # security updates that install by themselves
+	exec /usr/lib/glos/glos-days alone "${2:-}"
 	;;
 remove)
 	[[ ${2:-} =~ ^[a-z0-9@._+-]+$ && $2 != -* ]] || fail "That is not an app"

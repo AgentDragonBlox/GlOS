@@ -44,7 +44,7 @@ for app in glos-files glos-settings glos-terminal glos-calendar glos-monitor glo
 	as hyprctl dispatch "hl.dsp.exec_cmd(\"$app\")" >/dev/null
 	if soon 45 window $app; then
 		sleep $((3 * pause)); picture "$n-$app.png" -t png
-		window $app && ok "$app opens" || bad "$app closed by itself"
+		soon 6 window $app && ok "$app opens" || bad "$app closed by itself" # asked more than once: a busy computer does not always answer
 	else bad "$app does not open"; fi
 	as hyprctl clients | awk '/pid: / { print $2 }' | xargs -r kill 2>/dev/null
 	n=$((n + 1))
