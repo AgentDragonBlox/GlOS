@@ -83,6 +83,8 @@ Singleton {
     }
     readonly property var views: [["Open windows", "switch overview all task view", Icons.grid, "flat"], ["Flip 3D", "switch open windows cascade aero", Icons.flip, "flip"]]
         .map(([name, words, path, way]) => ({ group: "Apps", name: name, words: words, note: "View", kind: "View", tile: "#1767b4", path: path, facts: [["Shortcut", "Super + Tab"]], verb: "Open", stay: true, go: () => Desk.showWindows(way) }))
+        .concat([["Screenshot", "screen shot picture capture print snip", Icons.picture, "Print", () => Desk.shoot(false)], [Film.on ? "Stop recording" : "Record the screen", "video film capture screen recording recorder stop", Icons.film, "Windows + R", () => Desk.film()], ["Keyboard shortcuts", "keys hotkeys help keyboard shortcut", Icons.keys, "Windows + K", () => Desk.showGuide()]]
+            .map(([name, words, path, keys, go]) => ({ group: "Apps", name: name, words: words, note: "", kind: "Part of GlOS", tile: "#1767b4", path: path, facts: [["Shortcut", keys]], verb: "Open", go: () => { Desk.close(); go(); } })))
     readonly property var apps: [...Apps.folders, ...Apps.all].map(a => ({ group: "Apps", name: a.name, words: a.words ?? "", note: "", kind: a.folder ? "Folder of apps" : "App", app: a, facts: a.folder ? [["Apps", String(a.inside.length)]] : [...(a.does ? [["Used for", a.does]] : []), ["Last opened", Apps.lastOpened(a)]], verb: "Open", go: () => Apps.open(a) }))
 
     // 0 is the best match, 9 is none.
@@ -139,7 +141,8 @@ Singleton {
         }
         // Then every other setting, by the same words as in the Settings app. Pages come just before their settings.
         if (want.length > 1)
-            for (const [n, s] of SetIndex.find(want).entries())
+            if (want.length > 3) for (const q of Questions.like(want)) hits.push([5, { group: "Help", name: q[0], words: "", note: "Help", kind: "Question", tile: "#1c86e0", path: Icons.help, facts: [], verb: "Read", go: () => Apps.settings("Help/" + q[0]) }]);
+            for (const [n, s] of SetIndex.find(want).filter(s => s.name !== "Shortcuts" && s[1] !== "Shortcuts").entries()) // those have an entry of their own
                 if (!hits.some(h => h[1].name === s.name)) hits.push([Math.min(n ? 4 : 3, rank(s.name.toLowerCase(), "", want)), { group: "Settings", name: s.name, words: "", note: s.whole ? "Settings" : s.where, kind: "Setting", tile: s.tile, path: s.path, facts: [["Page", s.page]], verb: "Open Settings", go: () => Apps.settings(s.page) }]);
         const near = [];
         for (const f of files) {
@@ -156,6 +159,6 @@ Singleton {
         if (total) found.unshift(total);
         if (!found.length) return [];
         const rest = found.slice(1);
-        return [{ title: "Best match", rows: [found[0]] }, ...["Apps", "Settings", "Files"].map(g => ({ title: g, rows: rest.filter(r => r.group === g).slice(0, 2) })).filter(g => g.rows.length)];
+        return [{ title: "Best match", rows: [found[0]] }, ...["Apps", "Settings", "Help", "Files"].map(g => ({ title: g, rows: rest.filter(r => r.group === g).slice(0, 2) })).filter(g => g.rows.length)];
     }
 }

@@ -12,7 +12,9 @@ Singleton {
     property var showing: []
     property var kept: []
     property int count: 0
-    readonly property bool quiet: (Settings.all.quiet ?? false) || (Desk.covered === 2 && (Settings.all.quietFull ?? true))
+    signal came // one was put on the screen
+    property var on: Desk.home // the screen they come to: the one in use when the first came
+    readonly property bool quiet: (Settings.all.quiet ?? false) || (Desk.showing && (Settings.all.quietFull ?? true))
     // Apps the person does not want to hear from, and every app that ever sent something.
     readonly property var muted: Settings.all.muted ?? []
     readonly property var heard: Settings.all.heard ?? []
@@ -23,11 +25,19 @@ Singleton {
     function add(notice: var): void {
         notice.key = ++count;
         notice.at = new Date();
-        if (!quiet || notice.urgent)
+        if (!quiet || notice.urgent || notice.own) // what the person just did themself is always shown
+        {
+            if (!showing.length) on = Desk.near();
             showing = [...showing, notice].slice(-3);
+            came();
+        }
         if (!notice.passing)
             kept = [notice, ...kept].slice(0, 20);
     }
+    // How tall the picture in a message is, 308 wide at most.
+    function pictureTall(wide: real): real { return Math.round(Math.max(64, Math.min(172, 308 / wide))) }
+    // Takes the ones like this off the screen. True when there were any.
+    function quit(like: var): bool { const some = showing.some(like); if (some) showing = showing.filter(n => !like(n)); return some }
     // Off the screen, but still in the Control Centre.
     function hide(notice: var): void { showing = showing.filter(n => n.key !== notice.key) }
     function drop(notice: var): void {

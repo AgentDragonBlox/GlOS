@@ -1,0 +1,12 @@
+[Unit]
+Description=An older printer was plugged in
+After=cups.socket network-online.target
+Wants=cups.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glos/glos-printer usb
+# Without internet the driver comes later.
+Restart=on-failure
+RestartSec=60

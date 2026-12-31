@@ -22,11 +22,11 @@ The virtual machine uses 8 GB of memory, plus some for graphics. When Windows ru
 | `vm` | Installs Arch on the virtual disk |
 | `packages/hyprglass` | The glass plugin 1.3.0, changed to bend the way the drawing does, with a smaller bend for the taskbar (`glos.patch`). It also draws the frames and buttons of other apps' windows, bends the glass while a window wobbles, does the genie effect and stands windows up for Flip 3D |
 | `packages/quickshell` | Quickshell 0.3.2, which draws the desktop. Only used while Arch's own is not built for the newest Qt |
-| `packages/glos-system` | Earlier versions, the start-up menu, the boot screen and the choice of graphics drivers |
+| `packages/glos-system` | Earlier versions, the start-up menu, the boot screen and the choice of graphics drivers. Also printing: `glos-printer` sets the print service up and gets the driver of an older USB printer, and `glos.convs` turns pages into dots without Ghostscript |
 | `art` | Draws the pictures of the boot screen and the start-up menu: `python boot.py` |
 | `packages/glos-ui` | What every GlOS app is made of: the glass window, the hover light, the three glass styles and the settings file |
 | `packages/glos-shell` | The desktop: taskbar, start menu, search, Control Centre, gadgets and messages. `glass.lua` holds the glass settings for all six looks, `desktop.lua` the menus and shortcuts, `windows.lua` everything windows do: snapping, tiling, full screen, minimising and the open windows view. It also asks Firefox to leave its title bar to the desktop. The sign-in and the lock screen are here too, and what a 2-in-1 needs: turning the picture (`Fold.qml`, `screen.lua`), the keyboard on the screen (`KeysBoard.qml`, `KeysPad.qml`) and the fingerprint reader (`Fingers.qml`, `glos-finger`) |
-| `packages/glos-apps` | Files, Terminal, Calculator, System monitor and Calendar, one program with six names. The sixth, `glos-picker`, is Files again, for when another app opens or saves something. `mimeapps.list` says which app opens what. The tests run during the build. `glos` is the helper people use in Terminal |
+| `packages/glos-apps` | Files, Terminal, Calculator, System monitor, Calendar, Print and Scan, one program with many names. `glos-picker` is Files and Print again, for when another app opens, saves or prints something. `mimeapps.list` says which app opens what. The tests run during the build. `glos` is the helper people use in Terminal |
 | `packages/glos-windows` | Windows apps: Wine, DXVK and a place of its own for each app. The window that asks is in `glos-apps` |
 | `packages/glos-games` | Steam and what it needs, apart from the rest so it can be left out. Proton comes with Steam |
 | `packages/glos-start` | What a computer starts from: Secure Boot, the choice between GlOS and Windows, and the start-up menu |
@@ -50,7 +50,7 @@ It is made inside the test machine, from packages that are already there. Copy `
 
 - `GLOS_DAY=<folder of a day>` makes the image from exactly what the robot tried that night. It also needs `GLOS_OWNER`, the folder with your key.
 - The start menu of the stick has two spare lines: one with simple graphics, for a screen that stays black, and one that shows what it does.
-- The globe for the time zone is `InstallGlobe.qml` with `globe.frag`. Its map comes from Natural Earth (public domain), made by `globe-map.py`; the borders are drawn as Natural Earth has them. `globe-more.json` adds well-known cities, so a click in a large country finds the right clock.
+- The globe for the time zone is `Globe.qml` with `globe.frag`. Its map comes from Natural Earth (public domain), made by `globe-map.py`; the borders are drawn as Natural Earth has them. `globe-more.json` adds well-known cities, so a click in a large country finds the right clock.
 - Pinned apps are kept in `settings.json` as `barPins` and `startPins`. Without them, the standard ones show.
 - The installer checks the whole stick before it offers to erase anything. It never offers the stick itself, nor anything plugged in from outside.
 - What an install did is in `/var/lib/glos/install.log` on the new computer.
@@ -242,6 +242,31 @@ A GlOS that is installed already gets the address with `sudo /usr/lib/glos/glos-
 - **Passwords** go through `/etc/pam.d/glos-sign-in` and `glos-lock`.
 - **This computer only.** `/etc/glos/screen.lua` sets the screens, `/etc/glos/own.lua` adds anything else.
 
+## The disk lock
+
+`glos-lock` does everything with the lock (LUKS2); the installer, Settings and Files only ask it. Its first lines say what each word does.
+
+- **What it protects:** a computer that is lost, stolen or sold, while it is off. **What it does not:** a computer somebody tampered with and gave back, because the kernel on an installed GlOS is not checked at the start. Nor one that is on or asleep.
+- **One password.** It opens the disk and signs in. Settings changes both. `passwd` in Terminal changes only the sign-in.
+- **The recovery key** is shown once, and Settings, Privacy makes a new one.
+- **Other volumes** have a key of the system and, from the next start on, the password. One that was made and never restarted has only the key of the system: if GlOS is lost before that, so is the volume.
+- **The question at the start** uses the keyboard chosen in the installer. The keyboard on the screen is not there yet.
+
+## Files, copies and the network
+
+| File | What it does |
+|---|---|
+| `glos-shell/glos-backup` | Copies a home folder to a drive. Drives without Linux rights (exFAT, NTFS) work too. The copies are plain files: whoever has the drive can read them |
+| `glos-system/glos-wall` | The firewall (nftables). `/etc/glos/wall` says what is open. Who was turned away is in the journal, and `Knocks.qml` asks about it |
+| `glos-apps/glos-net` | Finds computers (as Windows does, and by Avahi) and opens their folders through gvfs. Passwords are kept until you sign out |
+| `glos-shell/glos-phone` | Talks to KDE Connect. The ports 1714 to 1764 are open only while the switch in Settings is on |
+| `glos-shell/glos-get` | Gets the apps of `Shop.qml` from Flathub |
+| `glos-shell/glos-firmware` | Asks fwupd. It is allowed to start with Secure Boot because `glos-start` signs its program |
+| `glos-shell/help.json` | The questions of Help |
+
+- **HDR** is offered only when the screen says it knows HDR10. Not tried on a real one.
+- **A new time zone.** A clock in the desktop remembers the zone it was made in. `When.moved` starts all of them again.
+
 ## Things that look odd but are needed
 
 - **"Failed to find module 'vmd?'"** (also `nvme?` and `ahci?`) in the log at start is harmless. The question mark is for mkinitcpio only. The drivers are there and load by themselves, in both kernels.
@@ -277,6 +302,12 @@ Every choice is kept in `~/.config/glos/settings.json`. The desktop and all wind
 | `appFolders`, `gadgetList` | The app folders, and what lies on the desktop |
 | `turn` | `auto` turns the picture with the computer; `0` to `3` keeps it, in quarters |
 | `screenKeys` | When the keyboard on the screen comes: `folded`, `always` or `never` |
+| `keyboard`, `keyboard2` | The keyboard, and a second one to change to. Empty for none |
+| `clock12` | `true` writes 2:05 PM |
+| `colours` | A filter over the screen: `turned`, `grey`, `red`, `green`, `blue`, or empty |
+| `pointerSize`, `stickyKeys`, `flashes`, `lessMotion` | Easier to see, press, notice and bear |
+| `phone` | `true` runs the phone link |
+| `hdr` | The screens that show HDR |
 
 The rest are changed in the Settings app. Calendar events are in `~/.local/share/glos/calendar.ics`.
 
@@ -291,14 +322,26 @@ The rest are changed in the Settings app. Calendar events are in `~/.local/share
 | Windows key + Tab, or Ctrl + Shift + Space | Open windows, side by side or as Flip 3D |
 | Alt + Tab | The next window |
 | Alt + F4 | Closes the window |
+| Windows key + K | Shows all shortcuts on a glass keyboard |
+| Print, or Windows key + S | Screenshot of a window, a piece or the whole screen |
 | Windows key + L | Locks the screen |
 | Windows key + M | Shows the desktop, and brings the windows back |
-| Windows key + 1, 2 or 3 | Clear, Blue or Black glass |
-| Windows key + D or N | Day or night |
+| Windows key + V | What was copied before |
+| Windows key + . | Emoji |
+| Windows key + R | Records the screen, and stops again |
+| Windows key + Space | The other keyboard language |
+| Windows key + number | That desktop. With Shift, the window goes there |
+| Windows key + Ctrl + left or right | The desktop beside |
+| Windows key + Shift + left or right | The window goes to the other screen |
+| Windows key + plus or minus, or the wheel | Magnifier |
+| Windows key + U | Accessibility |
+| Windows key + A | Reads what is selected aloud |
+| Windows key + F1 | Help |
+| Ctrl + Shift + Esc | System monitor |
 | Windows key + drag | Moves the window. With the right button it resizes |
 | Windows key + Enter | Opens a terminal |
 | Windows key + Q | Closes the window |
 
 ## Only for testing
 
-The virtual machine has no password: press Enter or the arrow to sign in. Windows key + 1, 2, 3, D and N work only there. Click inside it to use the mouse, and press Ctrl+Alt to let the pointer out: VMware's free pointer froze for two seconds whenever a window was dragged to the top (`62-vmware-mouse.rules`). Nothing from `vm` goes into the real GlOS.
+The virtual machine has no password: press Enter or the arrow to sign in. Windows key + Alt + 1, 2 or 3 (glass) and D or N (day, night) work only there. Click inside it to use the mouse, and press Ctrl+Alt to let the pointer out: VMware's free pointer froze for two seconds whenever a window was dragged to the top (`62-vmware-mouse.rules`). Nothing from `vm` goes into the real GlOS.

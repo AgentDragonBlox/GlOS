@@ -18,9 +18,7 @@ SetPage {
                 readonly property bool head: /head|bluez|buds/i.test((modelData.name ?? "") + (modelData.description ?? ""))
                 width: (cards.width - (cards.columns - 1) * 10) / cards.columns
                 kind: head ? "phones" : "box"
-                // The maker's name for it says little, unless there are two of a kind.
-                readonly property string plain: head ? "Headphones" : /hdmi|displayport/i.test(modelData.name + modelData.description) ? "Screen" : "Speakers"
-                name: (modelData.name ?? "").startsWith("bluez") || Machine.speakers.length > 2 ? Machine.nameOf(modelData) : plain
+                name: Machine.plain(modelData)
                 under: (modelData.name ?? "").startsWith("bluez") ? "Bluetooth" : /hdmi|displayport/i.test(modelData.name + modelData.description) ? "On your screen" : /usb/i.test(modelData.name) ? "USB" : "Built in"
                 chosen: Machine.speaker === modelData
                 onUsed: Machine.playThrough(modelData)

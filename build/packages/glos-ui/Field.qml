@@ -9,6 +9,7 @@ Item {
     property string path: Icons.lens
     property bool secret: false
     property bool onPage: false // on a page rather than on the glass
+    property bool clear: false // on a page: glass, instead of white
     signal typed
     signal accepted
     signal escaped
@@ -17,7 +18,8 @@ Item {
     Slab {
         anchors.fill: parent
         radius: height / 2
-        high: field.onPage ? (Tone.night ? Tone.well : "white") : Tone.field
+        high: field.onPage ? (Tone.night ? Tone.well : field.clear ? Qt.rgba(1, 1, 1, 0.44) : "white") : Tone.field
+        lit: Qt.vector3d(0, 1, field.clear ? (Tone.night ? 0.22 : 0.9) : 0)
         dent: Qt.vector3d(1, 3, field.onPage ? 0.28 : 0.22)
     }
     Rectangle { anchors { fill: parent; margins: -2 } radius: height / 2; color: "transparent"; border { width: 2; color: "#2f97e4" } visible: input.activeFocus }
@@ -32,6 +34,7 @@ Item {
         opacity: 0.85
         font: input.font
     }
+    MouseArea { visible: field.path !== ""; width: 33; height: parent.height; cursorShape: Qt.IBeamCursor; onClicked: input.forceActiveFocus() } // on the picture too
     TextInput {
         id: input
         anchors { fill: parent; leftMargin: field.path ? 33 : 14; rightMargin: 12 }

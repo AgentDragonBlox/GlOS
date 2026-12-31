@@ -1,0 +1,88 @@
+#!/bin/bash
+# The apps that open by themselves after signing in. They stand in the folders that all Linux desktops use for it, so apps
+# that offer "start with the computer" themselves land here too.
+#   list        on or off, file, icon and name of each
+#   on, off F   one of those files
+#   add ID      an installed app, by the name of its entry
+#   run         opens them, once in a session
+mine=${XDG_CONFIG_HOME:-$HOME/.config}/autostart
+theirs=()
+IFS=: read -ra dirs <<<"${XDG_CONFIG_DIRS:-/etc/xdg}"
+for d in "${dirs[@]}"; do theirs+=("$d/autostart"); done
+
+# What the main part of an entry says for a key.
+says() { awk -F= -v k="$2" '/^\[/ { on = $0 == "[Desktop Entry]" } on && $1 ~ "^" k "[ ]*$" { sub(/^[^=]*=[ ]*/, ""); print; exit }' "$1"; }
+# One file for each name: the person's own goes before that of the computer.
+all() {
+	local -A seen
+	local d f
+	for d in "$mine" "${theirs[@]}"; do
+		for f in "$d"/*.desktop; do
+			[[ -f $f && -z ${seen[${f##*/}]:-} && ${f##*/} != org.kde.kdeconnect.daemon.desktop ]] || continue # Settings, Phone switches that one
+			seen[${f##*/}]=1
+			echo "$f"
+		done
+	done
+}
+listed() { [[ ";$1;" == *";GlOS;"* || ";$1;" == *";Hyprland;"* ]]; }
+fits() { # it is meant for this desktop, and its program is here
+	local only not try
+	only=$(says "$1" OnlyShowIn) not=$(says "$1" NotShowIn) try=$(says "$1" TryExec)
+	[[ -z $only ]] || listed "$only" || return 1
+	[[ -z $not ]] || ! listed "$not" || return 1
+	[[ -z $try ]] || command -v -- "$try" >/dev/null
+}
+on() { [[ $(says "$1" Hidden) != true && $(says "$1" X-GNOME-Autostart-enabled) != false ]]; }
+own() { # the person's file of this name, made if there is none
+	[[ $1 == *.desktop && $1 != */* ]] || exit 2
+	mkdir -p "$mine"
+	[[ -f $mine/$1 ]] && return
+	local d
+	for d in "${theirs[@]}"; do [[ -f $d/$1 ]] && cp -- "$d/$1" "$mine/$1" && return; done
+	exit 1
+}
+put() { # file, key, value: in the main part, replacing what is there
+	local new
+	new=$(awk -F= -v k="$2" -v v="$3" '/^\[/ { on = $0 == "[Desktop Entry]"; print; if (on) print k "=" v; next } on && $1 ~ "^" k "[ ]*$" { next } { print }' "$1") && printf '%s\n' "$new" >"$1"
+}
+
+shopt -s nullglob
+case ${1:-} in
+list)
+	all | while read -r f; do
+		fits "$f" && [[ $(says "$f" NoDisplay) != true ]] || continue
+		on "$f" && how=on || how=off
+		printf '%s\t%s\t%s\t%s\n' $how "${f##*/}" "$(says "$f" Icon)" "$(says "$f" Name)"
+	done | sort -f -t$'\t' -k4
+	;;
+on | off)
+	own "${2:-}"
+	if [[ $1 == off ]]; then put "$mine/$2" Hidden true; exit; fi
+	put "$mine/$2" Hidden false
+	[[ -z $(says "$mine/$2" X-GNOME-Autostart-enabled) ]] || put "$mine/$2" X-GNOME-Autostart-enabled true
+	;;
+add)
+	[[ ${2:-} && $2 != */* ]] || exit 2
+	IFS=: read -ra data <<<"${XDG_DATA_HOME:-$HOME/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share"
+	for d in "${data[@]}"; do
+		[[ -f $d/applications/$2.desktop ]] || continue
+		mkdir -p "$mine" && cat -- "$d/applications/$2.desktop" >"$mine/$2.desktop" && put "$mine/$2.desktop" X-GlOS-Added true && put "$mine/$2.desktop" Hidden false
+		exit
+	done
+	exit 1
+	;;
+run)
+	mark=${XDG_RUNTIME_DIR:-/tmp}/hypr/${HYPRLAND_INSTANCE_SIGNATURE:-none}/glos-starts
+	set -C; { : >"$mark"; } 2>/dev/null || exit 0; set +C
+	all | while read -r f; do
+		if ! on "$f"; then # one that Settings put there and that was switched off since is not needed any more
+			[[ $(says "$f" X-GlOS-Added) != true ]] || rm -f -- "$f"
+			continue
+		fi
+		fits "$f" && [[ $(says "$f" Exec) ]] || continue
+		gio launch "$f" </dev/null >/dev/null 2>&1 &
+		sleep 0.7 # one after another, so the desktop stays smooth
+	done
+	;;
+*) sed -n '2,7s/^# \?//p' "$0"; exit 2 ;;
+esac

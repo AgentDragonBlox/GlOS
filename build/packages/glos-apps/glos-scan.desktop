@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Scan
+Comment=Paper to documents and pictures
+Exec=glos-scan
+Icon=/usr/share/glos/shell/icons/icon-scan.png
+Categories=Utility;Scanning;
+StartupWMClass=glos-scan
+Keywords=scanner;copy;paper;

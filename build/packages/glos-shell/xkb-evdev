@@ -1,0 +1,5 @@
+// Adds "One key after another" from Settings, Accessibility, to the keyboard rules of the system: see xkb-sticky.
+! include %S/evdev
+
+! option = compat
+  glos:sticky = +glos(sticky)

@@ -8,7 +8,8 @@ function glos_setting(name)
     local file = io.open((os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config") .. "/glos/settings.json")
     local text = file and file:read("a") or ""
     if file then file:close() end
-    return text:match('"' .. name .. '"%s*:%s*"([^"]*)"') or text:match('"' .. name .. '"%s*:%s*([%w.]+)')
+    local plain = text:match('"' .. name .. '"%s*:%s*([%w.]+)')
+    return text:match('"' .. name .. '"%s*:%s*"([^"]*)"') or plain ~= "null" and plain or nil
 end
 
 local function clamp(x, low, high) return math.min(math.max(x, low), high) end
@@ -56,27 +57,6 @@ local frosts = {
     black = { day = { { 8, 10, 14 }, 0.42, 1.1, 0.5, 0 }, night = { { 4, 5, 8 }, 0.46, 0.8, 0.85, 0 } },
 }
 
--- The menus: flattened to a dull middle tone so white words read on it, with the colours kept strong.
--- Black lays smoke over that, which has to happen here too.
-local function sheet(glass, night, k)
-    local bare = glass == "clear"
-    local flat, dark = night and 0.74 or 0.62, (night and 0.84 or 0.69) - k * 0.08
-    local gain, lift, saturation = flat * dark, 0.5 * (1 - flat) * dark, bare and 1.5 or 2.2
-    local add = { lift, lift, lift }
-    if glass == "black" then
-        local amount = (night and 0.22 or 0.37) + k * 0.4
-        add = saturated({ 5 / 255 * amount + lift * (1 - amount), 84 / 255 * amount + lift * (1 - amount), 178 / 255 * amount + lift * (1 - amount) }, 0.32)
-        for i = 1, 3 do add[i] = add[i] * 1.28 - 0.24 end
-        gain, saturation = gain * (1 - amount) * 1.28, saturation * 0.32
-    end
-    local blur = (bare and 1.4 or 3) + k * k * (bare and 9 or 17)
-    local values = {
-        blur_strength = math.sqrt(blur * blur + 2.25) * 0.192, saturation = saturation,
-        edge_thickness_px = 54, bend_in = 60, chromatic_aberration = 1,
-    }
-    shifted("glos-sheet", gain, { add[1], add[2], add[3] }, values)
-end
-
 -- glass: clear, blue or black. time: day or night. strength: 0 see-through to 100 frosted.
 -- bend: whether the edges bend what lies behind them.
 function glos_glass(glass, time, strength, bend)
@@ -90,10 +70,11 @@ function glos_glass(glass, time, strength, bend)
         saturation = black and 0.45 or 1.2, brightness = black and 0.7 or 1,
     }
     local function small(name, values)
-        for key, v in pairs(clearest) do values[key] = v end
+        for key, v in pairs(clearest) do if values[key] == nil then values[key] = v end end
         -- White words lie on these. Over the wallpaper they read well; where a white window slides
         -- behind them, and only there, the glass turns a little smoky.
-        values.adaptive_mode, values.adaptive_contrast, values.adaptive_spread, values.adaptive_ceiling = "local", 2.8, 90, 0.6
+        values.adaptive_mode, values.adaptive_spread = "local", values.adaptive_spread or 90
+        values.adaptive_contrast, values.adaptive_ceiling = values.adaptive_contrast or 2.8, values.adaptive_ceiling or 0.6
         values.text_color, values.adaptive_color = 0xffffffff, 0x1c242eff
         plain(name, values)
     end
@@ -101,6 +82,11 @@ function glos_glass(glass, time, strength, bend)
     small("glos-tip", { edge_thickness_px = 14.7, bend_in = 17 })
     small("glos-peek", { edge_thickness_px = 25, bend_in = 35 })
     small("glos-folder", { edge_thickness_px = 42, bend_in = 60 }) -- an open app folder: clear like the taskbar
+    small("glos-notice", { edge_thickness_px = 36, bend_in = 46, adaptive_contrast = 3.3, adaptive_ceiling = 0.7, blur_strength = math.sqrt(soft * soft + 1.7) })
+    -- Menus: softer, since whole lists are read on them, and calmer at night, when bright pictures behind them stand out most.
+    small("glos-sheet", { edge_thickness_px = 42, bend_in = 56, blur_strength = math.sqrt(soft * soft + (night and 5 or 3.2)), blur_iterations = 4,
+        brightness = night and (black and 0.55 or 0.72) or nil, saturation = night and not black and 0.95 or nil,
+        adaptive_contrast = 3.3, adaptive_ceiling = 0.7, adaptive_spread = 40 })
 
     local function big(name, edge, bend, softness)
         plain(name, {
@@ -141,7 +127,6 @@ function glos_glass(glass, time, strength, bend)
         })
     end
 
-    sheet(glass, night, k)
     frost(table.unpack((frosts[glass] or frosts.clear)[time] or frosts.clear.day))
 end
 
@@ -165,6 +150,8 @@ if hg then
     end
     place("glos-bar-apps", "glos-bar", 22, 27, 20, 24, 30)
     place("glos-bar-tray", "glos-bar", 22, 24, 20, 20, 30)
+    place("glos-drop", "glos-bar", 22, 15, 20, 21, 30)
+    place("glos-tray", "glos-sheet", 39, 39, 39, 39, 20)
     place("glos-gadget-clock", "glos-gadget-clock", 28, 29, 28, 27, -1)
     place("glos-gadget-weather", "glos-gadget-weather", 28, 24, 28, 26, 30)
     place("glos-gadget-calendar", "glos-gadget-calendar", 27, 24, 28, 27, 30)
@@ -172,7 +159,7 @@ if hg then
     place("glos-gadget-folder", "glos-gadget-folder", 28, 24, 52, 26, 30)
     place("glos-start", "glos-sheet", 40, 38, 39, 24, 28)
     place("glos-control", "glos-sheet", 38, 24, 39, 39, 28)
-    place("glos-notice", "glos-sheet", 38, 24, 39, 39, 22)
+    place("glos-notice", "glos-notice", 38, 24, 39, 39, 22)
     place("glos-find", "glos-sheet", 38, 38, 38, 38, 30)
     place("glos-tip", "glos-tip", 15, 15, 15, 15, 13.5)
     place("glos-peek", "glos-peek", 15, 15, 15, 15, 17)
@@ -182,6 +169,8 @@ if hg then
     place("glos-menu", "glos-sheet", 39, 39, 39, 39, 20)
     place("glos-folder", "glos-folder", 39, 39, 39, 39, 28)
     place("glos-keys", "glos-sheet", 38, 38, 38, 38, 28)
+    place("glos-guide", "glos-sheet", 39, 39, 39, 39, 28)
+    place("glos-clips", "glos-sheet", 39, 39, 39, 39, 28)
     place("glos-behind", "glos-view", 0, 0, 0, 0, 0)
     place("glos-view-switch", "glos-bar", 22, 24, 20, 24, 30)
     if hl.plugin.glos then hl.plugin.glos.look({ lights = glos_setting("buttons") == "lights" }) end

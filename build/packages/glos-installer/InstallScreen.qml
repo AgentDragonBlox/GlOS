@@ -37,7 +37,7 @@ PanelWindow {
             room: Qt.vector2d(all.width, all.height)
             at: { middle.x; middle.y; buttons.y; return pill.mapToItem(all, 0, 0) }
             glass: Look.glass; night: Look.night
-            well: true
+            well: true // white words lie on it, and behind it is the brightest part of the sky
             rim: 22; soft: 1.6
             pull: Qt.vector4d(-34, -60, -34, -60)
             Slab { visible: pill.lead; anchors.fill: parent; high: Qt.rgba(30 / 255, 136 / 255, 232 / 255, 0.80); base: Qt.rgba(8 / 255, 92 / 255, 190 / 255, 0.86); lit: Qt.vector3d(1.4, 0.8, 0.95); ring: Qt.vector2d(1, 0.3) }
@@ -78,12 +78,28 @@ PanelWindow {
                 Item { width: 1; height: 20 }
                 Words { width: parent.width; size: screen.done ? 28 : 24; font.letterSpacing: -0.5; text: screen.done ? "GlOS is ready" : "Welcome" }
                 Words { visible: screen.done; width: parent.width; topPadding: 6; wrapMode: Text.Wrap; text: "Restart now, and take out the USB stick when the screen goes dark." + (Plan.notes.includes("drivers") ? "\nSome drivers are missing. Connect to the internet and look for updates in Settings to get them." : "") }
+                Item { visible: Plan.key !== ""; width: 1; height: 26 }
+                LensGlass { // seen only here, and only now
+                    visible: Plan.key !== ""
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 660; height: 124; radius: 34
+                    view: picture
+                    room: Qt.vector2d(all.width, all.height)
+                    at: { middle.x; middle.y; y; return mapToItem(all, 0, 0) }
+                    glass: Look.glass; night: Look.night
+                    well: true
+                    rim: 24; soft: 1.6
+                    pull: Qt.vector4d(-34, -60, -34, -60)
+                    Words { y: 16; width: parent.width; size: 14; text: "Your recovery key" }
+                    Words { y: 40; width: parent.width; size: 26; firm: 640; text: Plan.key; font.features: ({ tnum: 1 }) }
+                    Words { y: 88; width: parent.width; size: 14; text: "Take a photo of it or write it down. It opens the disk if you forget your password." }
+                }
                 Item { width: 1; height: 30 }
                 Row {
                     id: buttons
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 12
-                    Pill { id: first; focus: true; lead: true; name: screen.done ? "Restart now" : "Install GlOS"; onUsed: { if (screen.done) Quickshell.execDetached([...Plan.helper, "restart"]); else Plan.at = "steps"; } }
+                    Pill { id: first; focus: true; lead: true; name: screen.done ? (Plan.key ? "I saved it, restart" : "Restart now") : "Install GlOS"; onUsed: { if (screen.done) Quickshell.execDetached([...Plan.helper, "restart"]); else Plan.at = "steps"; } }
                     Pill { name: screen.done ? "Restart later" : "Try without installing"; onUsed: Qt.quit() }
                 }
             }

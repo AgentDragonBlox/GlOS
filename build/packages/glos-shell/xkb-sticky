@@ -1,0 +1,10 @@
+// Shift, Ctrl, Alt and Windows stay for the next key when they are pressed and let go. Pressed twice, they stay until pressed again.
+partial xkb_compatibility "sticky" {
+    interpret Shift_L+AnyOfOrNone(all) { action = LatchMods(modifiers=Shift,clearLocks,latchToLock); };
+    interpret Shift_R+AnyOfOrNone(all) { action = LatchMods(modifiers=Shift,clearLocks,latchToLock); };
+    interpret Control_L+AnyOfOrNone(all) { action = LatchMods(modifiers=Control,clearLocks,latchToLock); };
+    interpret Control_R+AnyOfOrNone(all) { action = LatchMods(modifiers=Control,clearLocks,latchToLock); };
+    interpret Alt_L+AnyOfOrNone(all) { action = LatchMods(modifiers=Mod1,clearLocks,latchToLock); };
+    interpret Super_L+AnyOfOrNone(all) { action = LatchMods(modifiers=Mod4,clearLocks,latchToLock); };
+    interpret ISO_Level3_Shift+AnyOfOrNone(all) { action = LatchMods(modifiers=LevelThree,clearLocks,latchToLock); };
+};

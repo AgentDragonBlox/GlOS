@@ -4,7 +4,7 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
 
-// Search: results on the light panel, and more about the chosen one on the glass beside it. The same glass as the start menu.
+// Search: results on the light panel, and more about the chosen one on the glass beside it. Clear glass like the taskbar, so the words are white.
 MenuWindow {
     id: menu
 
@@ -51,6 +51,18 @@ MenuWindow {
         }
     }
 
+    // Dark on the bright row that is chosen, white on the glass.
+    component Say: Item {
+        id: say
+        property string text
+        property real size: 14
+        property bool light: false
+        property bool on: false
+        implicitWidth: Math.max(dark.implicitWidth, white.implicitWidth)
+        Ink { id: dark; visible: say.on; width: parent.width; height: parent.height; text: say.text; size: say.size; color: say.light ? "#2c4d6b" : "#04203a"; font.weight: say.light ? Font.Normal : Font.Medium; elide: Text.ElideRight }
+        Words { id: white; lines: 1; visible: !say.on; width: parent.width; height: parent.height; text: say.text; size: say.size; weight: say.light ? Font.Normal : Font.Medium; elide: Text.ElideRight }
+    }
+
     component ResultRow: Press {
         id: row
         property var result
@@ -76,25 +88,26 @@ MenuWindow {
             Rectangle { anchors.fill: parent; radius: 13; color: "transparent"; border { width: 1; color: Qt.rgba(90 / 255, 175 / 255, 230 / 255, 0.6) } }
         }
         ResultPicture { x: 10; anchors.verticalCenter: parent.verticalCenter; size: row.big ? 40 : 26; result: row.result }
-        Ink {
+        Say {
+            on: row.on
             x: 10 + (row.big ? 52 : 37)
             width: parent.width - x - note.width - 22; height: parent.height
             text: row.result.name
         }
-        Ink { id: note; anchors { right: parent.right; rightMargin: 10 } height: parent.height; size: 12.5; font.weight: Font.Normal; color: "#2c4d6b"; text: row.big && row.result.group !== "Files" ? row.result.note || row.result.kind : row.result.note }
+        Say { id: note; on: row.on; anchors { right: parent.right; rightMargin: 10 } height: parent.height; size: 12.5; light: true; text: row.big && row.result.group !== "Files" ? row.result.note || row.result.kind : row.result.note }
     }
 
     Item {
         x: 38; y: 38
         width: 680; height: menu.full ? 479 : 62
 
-        Sheet { anchors.fill: parent; radius: 30; drop: Qt.vector3d(8, 17, 0.34) }
+        Sheet { anchors.fill: parent; radius: 30 }
 
         Slab {
             x: 8; y: 8
             width: 664; height: 46
-            high: Qt.rgba(1, 1, 1, Look.cover(0.80, 0.18)); dent: Qt.vector3d(1, 3, 0.32); lip: 0.3
-            Glyph { x: 17; y: 13; size: 20; thick: 2.4; color: "#1767b4"; path: Icons.lens }
+            high: Qt.rgba(1, 1, 1, 0.16); lit: Qt.vector3d(1, 0.7, 0.6); ring: Qt.vector2d(0.8, 0.26)
+            Glyph { x: 17; y: 13; size: 20; thick: 2.4; path: Icons.lens }
             TextInput {
                 id: field
                 x: 49; width: 664 - 95; height: 46
@@ -102,8 +115,8 @@ MenuWindow {
                 focus: true
                 clip: true
                 selectByMouse: true
-                color: "#04203a"
-                selectionColor: "#2f8fe0"
+                color: "white"
+                selectionColor: "#2f8fe0"; selectedTextColor: "white"
                 font { family: "Inter Variable"; pixelSize: 18; weight: Font.Medium }
                 Accessible.name: "Search apps, files and settings"
                 onTextChanged: { menu.aim = 0; Finder.ask(text); if (menu.led && text !== Desk.line.text) Desk.edited({ text: text, anchor: text.length, at: text.length }); }
@@ -115,7 +128,7 @@ MenuWindow {
                 Keys.onReturnPressed: if (menu.full) menu.use(menu.chosen)
                 Keys.onEnterPressed: if (menu.full) menu.use(menu.chosen)
                 Keys.onEscapePressed: menu.full ? text = "" : Desk.close()
-                Ink { visible: !field.text; height: parent.height; text: "Search apps, files and settings"; color: "#3b5c79"; size: 18; font.weight: Font.Normal }
+                Words { visible: !field.text; height: parent.height; opacity: 0.85; text: "Search apps, files and settings"; size: 18; weight: Font.Normal }
             }
             Press {
                 id: clear
@@ -124,8 +137,8 @@ MenuWindow {
                 width: 26; height: 26
                 name: "Clear search"
                 onUsed: { field.text = ""; field.forceActiveFocus() }
-                Rectangle { anchors.fill: parent; radius: 13; color: Qt.rgba(0, 70 / 255, 140 / 255, clear.lit ? 0.14 : 0) }
-                Glyph { anchors.centerIn: parent; size: 11; thick: 3.4; color: "#1f4263"; path: Icons.cross }
+                Rectangle { anchors.fill: parent; radius: 13; color: Qt.rgba(1, 1, 1, clear.lit ? 0.2 : 0) }
+                Glyph { anchors.centerIn: parent; size: 11; thick: 3.4; path: Icons.cross }
             }
         }
 
@@ -142,7 +155,7 @@ MenuWindow {
                     Column {
                         id: group
                         required property var modelData
-                        Ink { x: 10; height: 24; topPadding: 3; size: 12.5; font.weight: Font.DemiBold; color: "#0b4a86"; text: group.modelData.title }
+                        Words { x: 10; height: 26; size: 12.5; weight: Font.DemiBold; opacity: 0.9; text: group.modelData.title }
                         Repeater {
                             model: group.modelData.rows
                             ResultRow { required property var modelData; result: modelData }
@@ -154,10 +167,10 @@ MenuWindow {
                 visible: menu.groups.length === 0
                 anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.verticalCenter; verticalCenterOffset: -18 }
                 spacing: 4
-                Ink { anchors.horizontalCenter: parent.horizontalCenter; size: 16; font.weight: Font.DemiBold; text: "Nothing here matches that" }
-                Ink { anchors.horizontalCenter: parent.horizontalCenter; font.weight: Font.Normal; text: "Check the spelling, or look on the web." }
+                Words { anchors.horizontalCenter: parent.horizontalCenter; size: 16; weight: Font.DemiBold; text: "Nothing here matches that" }
+                Words { anchors.horizontalCenter: parent.horizontalCenter; weight: Font.Normal; text: "Check the spelling, or look on the web." }
             }
-            Rule { dark: true; x: 6; y: 362; width: 382 }
+            Rule { x: 6; y: 362; width: 382 }
             ResultRow { x: 6; y: 369; result: menu.web }
         }
 

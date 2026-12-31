@@ -1,0 +1,15 @@
+[Unit]
+Description=Who opened the locked disk
+ConditionPathExists=/var/lib/glos/lock.key
+After=local-fs.target
+Before=greetd.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+# What was typed is kept by the kernel for a short time, for root.
+KeyringMode=shared
+ExecStart=-/usr/lib/glos/glos-lock start
+TimeoutStartSec=20
+
+[Install]
+WantedBy=multi-user.target

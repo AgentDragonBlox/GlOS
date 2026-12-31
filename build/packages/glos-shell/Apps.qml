@@ -5,7 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 
-// Every app: the nine of GlOS first, then whatever else is installed.
+// Every app: the ones of GlOS first, then whatever else is installed.
 Singleton {
     id: apps
 
@@ -18,7 +18,9 @@ Singleton {
         { name: "Calendar", icon: "calendar", hue: "#ff685c", ids: ["glos-calendar"], run: ["glos-calendar"], words: "date events diary", does: "Dates and events" },
         { name: "System monitor", icon: "monitor", hue: "#2dd787", ids: ["glos-monitor"], run: ["glos-monitor"], words: "task manager memory processor", does: "Speed and memory" },
         { name: "Calculator", icon: "calculator", hue: "#7d9bd7", ids: ["glos-calculator"], run: ["glos-calculator"], words: "sum maths", does: "Quick sums" },
+        { name: "Scan", icon: "scan", hue: "#37c8ee", ids: ["glos-scan"], run: ["glos-scan"], words: "scanner copy paper document", does: "Scanning paper" },
         { name: "App store", icon: "store", hue: "#23a0ff", ids: ["io.github.kolunmi.Bazaar"], run: ["bazaar"], words: "install software download bazaar flathub flatpak", does: "Getting new apps" },
+        { name: "Help", icon: "help", hue: "#2fb4ea", ids: ["glos-help"], run: ["glos-settings", "Help"], words: "questions answers manual support how learn problem", does: "Questions and answers" },
         { name: "Steam", theme: "steam", hue: "#6ea8e6", ids: ["steam"], run: ["steam"], words: "play games proton", does: "Playing games" }
     ].filter(a => a.name !== "Steam" || steamHere).map(a => Object.assign(a, { key: a.ids[0] }))
     // Steam can be uninstalled, and its button goes with it. Until the list of apps is there, it counts as installed.
@@ -81,7 +83,7 @@ Singleton {
     }
 
     // Parts of other programs that show up as apps, but are of no use on their own.
-    readonly property var parts: ["cmake-gui", "qv4l2", "qvidcap", "bssh", "bvnc", "avahi-discover", "assistant", "designer", "linguist", "qdbusviewer", "org.quickshell", "xgps", "xgpsspeed", "lstopo", "qt6ct", "mpv"]
+    readonly property var parts: ["cmake-gui", "qv4l2", "qvidcap", "bssh", "bvnc", "avahi-discover", "assistant", "designer", "linguist", "qdbusviewer", "org.quickshell", "xgps", "xgpsspeed", "lstopo", "qt6ct", "mpv", "cups", "hplip", "hp-uiscan", "orca", "org.gnome.Orca", "org.kde.kdeconnect.app", "org.kde.kdeconnect.daemon", "org.kde.kdeconnect.handler", "org.kde.kdeconnect.nonplasma", "org.kde.kdeconnect.sms"]
     readonly property var others: DesktopEntries.applications.values
         .filter(e => !e.noDisplay && !parts.includes(e.id) && !ours.some(a => a.ids.includes(e.id)))
         .map(e => ({ name: e.name, theme: e.icon, hue: "#8cc8f0", key: e.id, ids: [e.id, e.startupClass].filter(x => x), entry: e, words: [e.genericName, ...e.keywords].join(" "), does: e.genericName || e.comment }))
@@ -90,6 +92,7 @@ Singleton {
     function named(name) { return ours.find(a => a.name === name) }
     // The app a window belongs to.
     function of(id) {
+        if (id === "soffice") id = "libreoffice-startcenter"; // its small windows
         const same = a => a.ids.some(x => x.toLowerCase() === id.toLowerCase());
         const known = ours.find(same) ?? others.find(same);
         if (known) return known;

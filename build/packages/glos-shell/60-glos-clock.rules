@@ -1,0 +1,4 @@
+// Whoever sits at the computer may say where in the world it is. Everything else about its clock asks for the password.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.timedate1.set-timezone" && subject.local && subject.active) return polkit.Result.YES;
+});

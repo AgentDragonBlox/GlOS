@@ -17,9 +17,9 @@ MenuWindow {
 
     name: "folder"
     anchors { left: true; bottom: true }
-    margins.left: Math.max(18, Math.min(thirds((Desk.folder?.x ?? 0) - wide / 2), thirds(Shelf.wide - wide - 18))) - 39
+    margins.left: Math.max(18, Math.min(thirds((Desk.folder?.x ?? 0) - wide / 2), thirds(Desk.wide - wide - 18))) - 39
     // On the bar, or in the middle of the tile on the desktop, but always whole on the screen.
-    margins.bottom: Desk.folder?.y === undefined ? 51 + Desk.rise : Math.max(51 + Desk.rise, Math.min(thirds(Shelf.high - Desk.folder.y - tall / 2), thirds(Shelf.high - tall - 18)) - 39)
+    margins.bottom: Desk.folder?.y === undefined ? 51 + Desk.rise : Math.max(51 + Desk.rise, Math.min(thirds(Desk.high - Desk.folder.y - tall / 2), thirds(Desk.high - tall - 18)) - 39)
     implicitWidth: wide + 78
     implicitHeight: tall + 78
     mask: overBar

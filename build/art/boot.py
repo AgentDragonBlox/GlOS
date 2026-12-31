@@ -37,6 +37,13 @@ if __name__ == "__main__":
         total = add("name.png", white(name(wide))); n = round(RISE * FPS)
         for f in range(n): total += add(f"rise-{f}.png", white(water(px, ease(f / n), swing(f / FPS))))
         for f in range(round(SWAY * FPS)): total += add(f"sway-{f}.png", white(water(px, 1, swing((n + f) / FPS))))
+        # Where the password of a locked disk is typed: a slim piece of dark glass, and a dot for each letter.
+        h, w = 100, 674; big = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0)); shape = Image.new("L", big.size, 0); rim = Image.new("L", big.size, 0)
+        ImageDraw.Draw(shape).rounded_rectangle([0, 0, w * SS - 1, h * SS - 1], h * SS // 2, fill=255)
+        rim.paste(shape); ImageDraw.Draw(rim).rounded_rectangle([10, 10, w * SS - 11, h * SS - 11], h * SS // 2 - 10, fill=0)
+        down = Image.linear_gradient("L").resize(big.size); inner = down.point(lambda v: round(18 + 22 * (1 - v / 255) ** 2)); edge = down.point(lambda v: round(70 + 120 * (1 - v / 255) ** 1.6 + 40 * (v / 255) ** 6))
+        a = Image.composite(edge, inner, rim); a = Image.composite(a, Image.new("L", big.size, 0), shape); big = Image.new("RGBA", big.size, (225, 240, 255, 0)); big.putalpha(a); total += add("field.png", smooth(big, (w, h)))
+        for z in range(6, 41, 2): d1 = Image.new("L", (z * 16, z * 16), 0); ImageDraw.Draw(d1).ellipse([4, 4, z * 16 - 5, z * 16 - 5], fill=255); total += add(f"dot-{z}.png", white(smooth(d1, (z, z))))
     print("pictures", total // 1024, "KB; the O is", px, "wide")
     menu = Image.new("RGB", (900, 620), 0); m = name(260); w = water(round(2 * R * 260 / W), 1, 0); k = 260 / W
     m.paste(Image.new("L", w.size, 255), (round((O + 22 - R) * k), round((30.5 - R) * k)), w); menu.paste(Image.merge("RGB", (m, m, m)), ((900 - 260) // 2, 40)); menu.save(os.path.join(out, "start-menu.png"), optimize=True)

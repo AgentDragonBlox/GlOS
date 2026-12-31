@@ -8,7 +8,7 @@ dofile("/usr/share/glos/glass.lua")
 dofile("/usr/share/glos/desktop.lua")
 
 hl.env("XCURSOR_THEME", "Adwaita")
-hl.env("XCURSOR_SIZE", "24")
+hl.env("XCURSOR_SIZE", tostring(math.floor(tonumber(glos_setting("pointerSize")) or 24)))
 
 hl.config({
     general = { gaps_in = 6, gaps_out = 12, border_size = 0 },

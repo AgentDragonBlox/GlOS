@@ -1207,7 +1207,7 @@ new file mode 100644
 index 0000000..883df34
 --- /dev/null
 +++ b/src/Glos.cpp
-@@ -0,0 +1,1728 @@
+@@ -0,0 +1,1745 @@
 +#include <any>
 +#include <array>
 +#include <chrono>
@@ -1439,6 +1439,13 @@ index 0000000..883df34
 +        return m_genie ? poured(box, a, b) : now(window).at(a, b);
 +    }
 +
++    // The same, measured on this screen. A pose is measured on the window's own one, and part of the window can lie on another.
++    [[nodiscard]] Vector2D place(const PHLWINDOW& window, const Vector2D& units, const PHLMONITOR& on) const {
++        const auto own  = window->m_monitor.lock();
++        const auto step = own && on ? own->m_position - on->m_position : Vector2D{};
++        return place(window, units - step) + step;
++    }
++
 +    [[nodiscard]] float shrink(const PHLWINDOW& window) const {
 +        const CBox box = local(window);
 +        const auto l = place(window, box.pos()), r = place(window, {box.x + box.w, box.y + box.h});
@@ -1459,7 +1466,7 @@ index 0000000..883df34
 +            return {.framebuffer = in.framebuffer, .box = in.box, .success = false};
 +
 +        Glos::SBend bend;
-+        bend.at = [this, window, scale](const Vector2D& p) { return place(window, p / scale) * scale; };
++        bend.at = [this, window, scale, on = context.monitor.lock()](const Vector2D& p) { return place(window, p / scale, on) * scale; };
 +        // the shadow around the window comes along, so the whole picture is bent, not the window's box alone
 +        const auto vertices = bend.triangles(in.box, canvas);
 +
@@ -1485,7 +1492,14 @@ index 0000000..883df34
 +        if (!m_on || !window)
 +            return box;
 +        Glos::SBend bend;
-+        bend.at = [this, window](const Vector2D& p) { return place(window, p); };
++        // Nobody says for which screen, but the box tells: it is where the window lies on that one.
++        const auto own  = window->m_monitor.lock();
++        const auto away = box.middle() - local(window).middle();
++        PHLMONITOR on   = own;
++        for (const auto& m : State::monitorState()->monitors())
++            if (own && m && away.distance(own->m_position - m->m_position) < away.distance(own->m_position - on->m_position))
++                on = m;
++        bend.at = [this, window, on](const Vector2D& p) { return place(window, p, on); };
 +        return bend.reach(box).expand(3);
 +    }
 +    CBox sourceBoxForOutput(const CBox&, const CBox& input) const override { return input; }
@@ -1633,7 +1647,7 @@ index 0000000..883df34
 +            const double u = x - i, v = y - j;
 +            p += (d(i, j) * (1 - u) + d(i + 1, j) * u) * (1 - v) + (d(i, j + 1) * (1 - u) + d(i + 1, j + 1) * u) * v;
 +        }
-+        return (pose ? pose->place(window, p) : p) * scale;
++        return (pose ? pose->place(window, p, monitor) : p) * scale;
 +    };
 +    bend.shrink = pose ? pose->shrink(window) : 1.0f;
 +    return bend;
@@ -2194,16 +2208,19 @@ index 0000000..883df34
 +}
 +
 +// The taskbar that hides: told when the pointer touches the bottom of the screen, and when it has left the taskbar's height.
-+bool s_low = false;
++bool          s_low = false;
++PHLMONITORREF s_lowOn;
 +
 +void lookLow(const Vector2D& pos, double reach) {
 +    const auto monitor = State::monitorState()->query().vec(pos).run();
 +    if (!monitor)
 +        return;
-+    const double up  = monitor->m_position.y + monitor->m_size.y - pos.y;
-+    const bool   low = s_low ? up < 94 : up <= reach && !g_layoutManager->dragController()->target();
-+    if (low != s_low) {
-+        s_low = low;
++    const double up   = monitor->m_position.y + monitor->m_size.y - pos.y;
++    const bool   same = s_lowOn.lock() == monitor; // each screen has a bottom of its own
++    const bool   low  = s_low && same ? up < 94 : up <= reach && !g_layoutManager->dragController()->target();
++    if (low != s_low || (low && !same)) {
++        s_low   = low;
++        s_lowOn = monitor;
 +        (void)s_edge->emit({low});
 +    }
 +}

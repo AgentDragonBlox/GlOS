@@ -1,0 +1,7 @@
+[Unit]
+Description=The keyboard for typing the password of the disk
+ConditionPathExists=/var/lib/glos/lock.key
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glos/glos-lock keys

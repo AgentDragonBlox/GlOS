@@ -34,6 +34,9 @@ public:
     Q_INVOKABLE void write(const QString &character, bool ctrl = false, bool alt = false);
     Q_INVOKABLE void press(int key, bool shift = false, bool ctrl = false, bool alt = false);
 
+    // The field went away with its window, which the desktop does not tell.
+    Q_INVOKABLE void lost() { m_nextWanted = false; settle(); }
+
     // What the desktop tells.
     void begins() { m_nextWanted = true; m_nextPurpose = 0; }
     void ends() { m_nextWanted = false; }

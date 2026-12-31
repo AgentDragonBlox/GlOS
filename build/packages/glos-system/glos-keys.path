@@ -1,0 +1,9 @@
+[Unit]
+Description=Wait for another keyboard to be chosen
+ConditionPathExists=/var/lib/glos/lock.key
+
+[Path]
+PathModified=/run/glos-up/keys
+
+[Install]
+WantedBy=multi-user.target

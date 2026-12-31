@@ -112,7 +112,7 @@ public:
     QVariantMap layout() const { return m_layout; }
     QString changing() const { return m_changing; }
     Q_INVOKABLE void measure(); // the layout
-    Q_INVOKABLE void change(const QStringList &what); // asks for the password. changed() says how it went
+    Q_INVOKABLE void change(const QStringList &what, const QString &word = {}); // asks for the password. changed() says how it went
     Q_INVOKABLE void look(); // for disks and sticks
     Q_INVOKABLE void connectDisk(const QString &device, const QString &word = {}); // word: the password of a locked one
     Q_INVOKABLE void eject(const QString &device);

@@ -28,8 +28,8 @@ MenuWindow {
                 ...(icon.app ? [{ name: "Uninstall " + icon.name, path: Icons.bin, go: () => Apps.uninstall(icon.app) }] : [])] }
         ];
         return [
-            { title: "Gadgets", rows: Shelf.own.map(k => ({ name: k.name, path: k.path, tick: Shelf.has(k.kind), go: () => { const spot = at; Desk.close(); if (Shelf.has(k.kind)) Shelf.remove(k.kind); else Shelf.add(k.kind, spot); } })) },
-            { title: "", rows: [{ name: "New app folder", path: Icons.grid, go: () => { const spot = at; Desk.close(); Apps.newFolder(null, Qt.point(spot.x, spot.y)); } }] },
+            { title: "Gadgets", rows: Shelf.own.map(k => ({ name: k.name, path: k.path, tick: Shelf.has(k.kind), go: () => { const spot = Desk.visiting ? null : at; Desk.close(); if (Shelf.has(k.kind)) Shelf.remove(k.kind); else Shelf.add(k.kind, spot); } })) },
+            ...(Desk.visiting ? [] : [{ title: "", rows: [{ name: "New app folder", path: Icons.grid, go: () => { const spot = at; Desk.close(); Apps.newFolder(null, Qt.point(spot.x, spot.y)); } }] }]),
             { title: "", rows: [{ name: "Change wallpaper", path: Icons.picture, go: () => Apps.settings("Desktop") }, { name: "Screen size", path: Icons.screen, go: () => Apps.settings("Display") }] }
         ];
     }
@@ -37,8 +37,8 @@ MenuWindow {
     name: "menu"
     anchors { left: true; top: true }
     // Beside the pointer, on the side that has room.
-    margins.left: Math.round(((at?.x ?? 0) + 250 > Shelf.wide ? at.x - 242 : (at?.x ?? 0) + 2) / 3) * 3 - 39
-    margins.top: Math.round(Math.max(8, Math.min((at?.y ?? 0) + 2, Shelf.high - 84 - rows.height)) / 3) * 3 - 39
+    margins.left: Math.round(((at?.x ?? 0) + 250 > Desk.wide ? at.x - 242 : (at?.x ?? 0) + 2) / 3) * 3 - 39
+    margins.top: Math.round(Math.max(8, Math.min((at?.y ?? 0) + 2, Desk.high - 84 - rows.height)) / 3) * 3 - 39
     implicitWidth: 318
     implicitHeight: Math.ceil((rows.height + 78) / 3) * 3
     firstFocus: rows

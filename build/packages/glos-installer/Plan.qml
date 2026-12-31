@@ -14,12 +14,10 @@ Singleton {
     property int step: 0
     property int far: 0
     function go(to: int): void { step = to; far = Math.max(far, to) }
-    readonly property bool ready: step === 1 ? zone !== "" : step === 2 ? disk !== null && way !== "" : step === 3 ? person.trim() !== "" && host !== "" && password.length >= 4 : step === 5 ? stick === "whole" && zone !== "" && disk !== null && way !== "" && password.length >= 4 : true
+    readonly property bool ready: step === 1 ? zone !== "" : step === 2 ? disk !== null && way !== "" : step === 3 ? person.trim() !== "" && host !== "" && password.length >= least : step === 5 ? stick === "whole" && zone !== "" && disk !== null && way !== "" && password.length >= least : true
 
     // A stand-in can be named to try the window without touching a disk.
     readonly property var helper: Quickshell.env("GLOS_HELPER") ? [Quickshell.env("GLOS_HELPER")] : ["sudo", "-n", "/usr/lib/glos/glos-install"]
-    readonly property color card: Tone.night ? Tone.card : Qt.rgba(1, 1, 1, 0.55)
-    readonly property color picked: Tone.night ? Qt.rgba(80 / 255, 170 / 255, 240 / 255, 0.26) : Qt.rgba(1, 1, 1, 0.92)
 
     // ---- Keyboard and time
     readonly property string keyboard: Settings.all.keyboard || "us"
@@ -81,6 +79,9 @@ Singleton {
     property string person: ""
     property string host: "my-computer"
     property string password: ""
+    property bool lock: false // the disk is locked, and asks for the password at every start
+    readonly property int least: lock ? 8 : 4
+    property string key: "" // the recovery key, shown once at the end
     property string hue: "" // of their picture, blue when empty
     property var taken: []
     Process { running: true; command: ["sh", "-c", "cut -d: -f1 /run/glos-live/system/etc/passwd /run/glos-live/system/etc/group"]; stdout: StdioCollector { onStreamFinished: plan.taken = text.split("\n") } }
@@ -112,7 +113,7 @@ Singleton {
     Timer { running: plan.at === "run" && plan.wrong === ""; interval: 1000; repeat: true; onTriggered: plan.now = Date.now() }
     function install(): void {
         if (work.running) return;
-        at = "run"; percent = 0; doing = "disk"; past = []; notes = []; wrong = ""; erased = false;
+        at = "run"; key = ""; percent = 0; doing = "disk"; past = []; notes = []; wrong = ""; erased = false;
         began = now = Date.now();
         work.stdinEnabled = true;
         work.running = true;
@@ -121,7 +122,7 @@ Singleton {
         id: work
         command: [...plan.helper, "go"]
         onStarted: {
-            const all = { disk: plan.disk.disk, mark: plan.disk.mark, way: plan.way, login: plan.login, name: plan.person.trim(), host: plan.host, password: plan.password, zone: plan.zone, keyboard: plan.keyboard,
+            const all = { disk: plan.disk.disk, mark: plan.disk.mark, way: plan.way, login: plan.login, name: plan.person.trim(), host: plan.host, password: plan.password, lock: plan.lock ? "yes" : "no", zone: plan.zone, keyboard: plan.keyboard,
                 glass: Look.glass, night: String(Settings.all.night ?? false), sun: String(Settings.all.followSun ?? false), face: plan.hue };
             write(Object.entries(all).map(([k, v]) => k + "\t" + v + "\n").join(""));
             stdinEnabled = false;
@@ -132,6 +133,7 @@ Singleton {
                 if (word === "at") plan.percent = Math.max(plan.percent, Number(rest));
                 else if (word === "doing") { if (plan.doing !== rest) plan.past = [...plan.past, plan.doing]; plan.doing = rest; }
                 else if (word === "note") plan.notes = [...plan.notes, rest];
+                else if (word === "key") plan.key = rest;
                 else if (word === "erased") plan.erased = rest === "yes";
                 else if (word === "done") { plan.password = ""; plan.at = "done"; }
             }

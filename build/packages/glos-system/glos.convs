@@ -1,0 +1,4 @@
+# Turns pages into dots with the program that shows PDF files here anyway.
+application/vnd.cups-pdf	application/vnd.cups-raster	10	pdftoraster
+application/vnd.cups-pdf	image/pwg-raster	10	pdftoraster
+application/vnd.cups-pdf	image/urf	10	pdftoraster

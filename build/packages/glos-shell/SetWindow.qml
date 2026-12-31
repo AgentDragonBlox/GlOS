@@ -8,7 +8,7 @@ AppWindow {
     id: win
 
     title: "Settings"
-    width: 801; height: 579
+    width: 801; height: 675
     minimumWidth: 480; minimumHeight: 360
     visible: true
     paper: true
@@ -20,12 +20,16 @@ AppWindow {
     property var past: []
     property var next: []
     readonly property string asked: search.text.trim()
-    readonly property var found: asked ? SetIndex.find(asked) : []
+    readonly property var found: asked ? [...SetIndex.find(asked), ...Questions.like(asked).map(q => ({ name: q[0], page: "Help/" + q[0], where: "Help", path: Icons.help, tile: "#1c86e0" }))] : []
 
-    function go(page: string): void {
+    property string part: "" // the card of the page to go to
+    function go(to: string): void {
+        const where = to.split("/")[0], card = to.slice(where.length + 1);
         search.text = "";
-        if (page === at || !SetIndex.pages.some(p => p.name === page) && page !== "Accounts") return;
-        past = [...past, at]; next = []; at = page;
+        part = card ?? "";
+        if (part && where === at) { page.seek(); return; }
+        if (where === at || !SetIndex.pages.some(p => p.name === where) && !SetIndex.extra.includes(where)) return;
+        past = [...past, at]; next = []; at = where;
     }
     function back(): void {
         if (search.text) { search.text = ""; return; }
@@ -38,7 +42,7 @@ AppWindow {
         const to = next[0];
         past = [...past, at]; next = next.slice(1); at = to;
     }
-    Component.onCompleted: { const page = Quickshell.env("GLOS_PAGE"); if (page) at = SetIndex.pages.some(p => p.name === page) || page === "Accounts" ? page : at; const app = Quickshell.env("GLOS_UNINSTALL"); if (app) uninstall(app); }
+    Component.onCompleted: { const to = Quickshell.env("GLOS_PAGE") ?? "", page = to.split("/")[0], card = to.slice(page.length + 1); part = card ?? ""; if (page) at = SetIndex.pages.some(p => p.name === page) || SetIndex.extra.includes(page) ? page : at; const app = Quickshell.env("GLOS_UNINSTALL"); if (app) uninstall(app); }
     function uninstall(id: string): void { go("Apps"); Qt.callLater(() => page.item?.ask?.(id)) }
     IpcHandler {
         target: "settings"
@@ -106,6 +110,8 @@ AppWindow {
         visible: !win.asked
         source: "Set" + win.at + ".qml"
         focus: true
+        function seek(): void { if (win.part) { item?.seek?.(win.part); win.part = ""; } }
+        onLoaded: Qt.callLater(seek)
     }
     Connections { target: page.item; ignoreUnknownSignals: true; function onLead(to) { win.go(to) } }
 

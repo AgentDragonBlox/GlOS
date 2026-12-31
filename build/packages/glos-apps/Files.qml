@@ -15,7 +15,7 @@ AppWindow {
     readonly property bool slim: width < 600
     readonly property bool low: height < 420
     readonly property var chosen: folder.picked
-    readonly property bool told: picking || ((Settings.all.fileBar ?? true) && !computer && (sel !== null || Mover.busy))
+    readonly property bool told: picking || ((Settings.all.fileBar ?? true) && !page && (sel !== null || Mover.busy))
     paneLeft: slim ? 57 : 174
     paneTop: tabs.length > 1 ? 85 : 52
     paneBottom: told ? (low ? 46 : 58) : 10
@@ -29,8 +29,8 @@ AppWindow {
     readonly property var looks: picksFolder ? ["/"] : wanted?.filters?.[sieve]?.looks ?? []
     property bool settled: false
     signal answered(paths: var, filter: int)
-    function answer(paths: var): void { if (settled) return; settled = true; if (paths.length && !computer) Settings.set("pickAt", at); answered(paths, sieve) }
-    readonly property bool ready: saving ? nameField.text.trim() !== "" && writable : picksFolder ? chosen.length ? wanted.many || chosen.length === 1 : !computer && !folder.problem : chosen.length === 1 || (wanted?.many === true && chosen.some(p => !folder.isFolder(p)))
+    function answer(paths: var): void { if (settled) return; settled = true; if (paths.length && !page) Settings.set("pickAt", at); answered(paths, sieve) }
+    readonly property bool ready: saving ? nameField.text.trim() !== "" && writable : picksFolder ? chosen.length ? wanted.many || chosen.length === 1 : !page && !folder.problem : chosen.length === 1 || (wanted?.many === true && chosen.some(p => !folder.isFolder(p)))
     function settle(): void { // the blue button
         if (!ready) return;
         if (picksFolder) { answer(chosen.length ? chosen : [at]); return; }
@@ -54,18 +54,29 @@ AppWindow {
     property int tab: 0
     readonly property string at: tabs[tab].at
     readonly property bool computer: at === "computer:"
+    readonly property bool network: at === "network:"
+    readonly property bool page: computer || network // not a folder
+    // Folders of other computers and phones lie here once they are open.
+    function afar(path: string): string { return /^\/run\/user\/\d+\/(gvfs\/[^\/]+|[0-9a-f_-]{16,})/.exec(path)?.[0] ?? "" }
+    function placeAfar(path: string): string {
+        const kept = (Settings.all.netPlaces ?? []).find(k => k.path === path);
+        if (kept) return kept.name;
+        const on = /server=([^,]+).*share=([^,]+)/.exec(path), host = /host=([^,]+)/.exec(path);
+        return on ? decodeURIComponent(on[2]) + " on " + on[1] : host ? host[1] : "Phone";
+    }
     readonly property bool trash: at === "trash:"
     function change(what: var): void { tabs = tabs.map((t, n) => n === tab ? Object.assign({}, t, what) : t) }
     function go(path: string): void {
         if (!path || path === at) return;
-        if (path !== "computer:" && !folder.isFolder(path)) return;
+        if (!["computer:", "network:"].includes(path) && !folder.isFolder(path)) return;
         change({ at: path, past: [...tabs[tab].past, at], next: [] });
     }
     function back(): void { const t = tabs[tab]; if (t.past.length) change({ at: t.past[t.past.length - 1], past: t.past.slice(0, -1), next: [t.at, ...t.next] }) }
     function ahead(): void { const t = tabs[tab]; if (t.next.length) change({ at: t.next[0], past: [...t.past, t.at], next: t.next.slice(1) }) }
     function up(): void {
         if (trash || Computer.disks.some(d => d.path === at)) go("computer:");
-        else if (!computer) { const from = at; go(at.split("/").slice(0, -1).join("/") || "/"); folder.show([from]); }
+        else if (afar(at) === at) go("network:");
+        else if (!page) { const from = at; go(at.split("/").slice(0, -1).join("/") || "/"); folder.show([from]); }
     }
     function newTab(path: string): void { tabs = [...tabs, { at: path, past: [], next: [] }]; tab = tabs.length - 1 }
     function shutTab(n: int): void {
@@ -74,19 +85,23 @@ AppWindow {
         if (now !== tab) tab = now;
         tabs = tabs.filter((t, m) => m !== n);
     }
-    onAtChanged: { look.shut(); naming = ""; search.text = ""; if (at !== "computer:") folder.path = at; else folder.pickNone(); view.contentY = 0; desk.forceActiveFocus() }
+    // "page" would not know yet.
+    onAtChanged: { look.shut(); naming = ""; search.text = ""; if (!["computer:", "network:"].includes(at)) folder.path = at; else folder.pickNone(); view.contentY = 0; desk.forceActiveFocus() }
     function place(path: string): string {
         if (path === "computer:") return "This computer";
+        if (path === "network:") return "Network";
         if (path === "trash:") return "Trash";
         if (path === home) return "Home";
+        if (path && afar(path) === path) return placeAfar(path);
         const disk = Computer.disks.find(d => d.path === path);
         return disk ? disk.name : path.split("/").pop() || "Disk";
     }
     readonly property var chain: {
-        if (computer || trash) return [at];
+        if (page || trash) return [at];
         const all = [];
         for (let p = at; ; p = p.split("/").slice(0, -1).join("/") || "/") {
             all.unshift(p);
+            if (afar(p) === p) { all.unshift("network:"); break; }
             if (p === home || Computer.disks.some(d => d.away && d.path === p)) break;
             if (p === "/" || Computer.disks.some(d => d.letter && d.path === p)) { all.unshift("computer:"); break; }
         }
@@ -113,7 +128,10 @@ AppWindow {
         if (folder.isFolder(path)) { go(path); return; }
         if (picking) { settle(); return; }
         if (/\.(zip|7z|rar|tar|t?gz|xz|zst|bz2)$/i.test(path)) { Mover.unpack(path); return; }
-        if (!Computer.open(path) && !look.show(path)) say("No app here can open this kind of file.");
+        if (Computer.open(path)) return;
+        const get = [[/\.(docx?|dotx?|odt|rtf|xlsx?|ods|csv|pptx?|ppsx?|odp|pages|numbers|wps)$/i, "LibreOffice", "org.libreoffice.LibreOffice"], [/\.(epub|mobi|azw3?|fb2)$/i, "calibre", "com.calibre_ebook.calibre"], [/\.(psd|xcf)$/i, "GIMP", "org.gimp.GIMP"], [/\.kra$/i, "Krita", "org.kde.krita"], [/\.blend$/i, "Blender", "org.blender.Blender"], [/\.torrent$/i, "qBittorrent", "org.qbittorrent.qBittorrent"]].find(g => g[0].test(path));
+        if (get) ask.show("Get " + get[1] + "?", "It opens this kind of file, and it is free. You hear when it is ready.", [{ name: "Cancel" }, { name: "Get it", blue: true, go: () => Computer.start(["/usr/lib/glos/glos-get", "get", get[2]]) }]);
+        else if (!look.show(path)) say("No app here can open this kind of file.");
     }
     function openPicked(): void { if (picking && !picksFolder) settle(); else if (chosen.length === 1) open(chosen[0]); else for (const p of chosen.slice(0, 10)) if (!folder.isFolder(p)) open(p); }
     function throwAway(paths: var): void {
@@ -123,7 +141,7 @@ AppWindow {
     }
     function empty(): void { ask.show("Empty the trash?", "Everything in it is deleted for good. This cannot be undone.", [{ name: "Empty the trash", go: () => Mover.emptyTrash() }, { name: "Keep", blue: true }]) }
     function bring(paths: var, to: string, copy: bool, after: var): void {
-        if (!paths.length || !folder.isFolder(to) || to === "computer:") return;
+        if (!paths.length || !folder.isFolder(to) || ["computer:", "network:"].includes(to)) return;
         if (to === "trash:") { Mover.trash(paths); return; }
         const work = answer => { copy ? Mover.copy(paths, to, answer) : Mover.move(paths, to, answer); after?.(); };
         const taken = Mover.clashes(paths, to);
@@ -132,7 +150,7 @@ AppWindow {
         ask.show(one ? "\u201c" + taken[0] + "\u201d is there already" : taken.length + " of these names are there already", "Replace puts the old " + (one ? "one" : "ones") + " in the trash.",
             [{ name: "Cancel" }, ...(paths.length > taken.length ? [{ name: "Skip", go: () => work("skip") }] : []), { name: "Replace", go: () => work("replace") }, { name: "Keep both", blue: true, go: () => work("both") }]);
     }
-    readonly property bool writable: !trash && !computer && folder.problem === ""
+    readonly property bool writable: !trash && !page && folder.problem === ""
     function paste(): void { const h = Mover.held(); if (writable && h.paths?.length) bring(h.paths, at, !h.cut, () => { if (h.cut) { Mover.letGo(); cut = []; } }) }
     property var cut: []
     function hold(isCut: bool): void { if (!chosen.length || trash || picking) return; Mover.hold(chosen, isCut); cut = isCut ? chosen : [] }
@@ -172,7 +190,7 @@ AppWindow {
             { name: "Remove", line: true, off: !other, go: () => Computer.layout.apps === letter ? ask.show("Your store apps are kept on " + v.name, "Move them somewhere else first.", [{ name: "Cancel" }, { name: "Open Settings", blue: true, go: () => Computer.start(["glos-settings", "Apps"]) }]) : ask.show("Remove " + v.name + "?", "Everything on it is erased. This cannot be undone.", [{ name: "Remove", go: () => Computer.change(["remove", Computer.layout.mark, letter]) }, { name: "Keep", blue: true }]) }];
     }
     QtObject { id: called; property string letter; property string old } // the one that gets a new name
-    Connections { target: Computer; function onChanged(letter, problem) { if (problem && !volume.open) win.say(problem) } }
+    Connections { target: Computer; function onChanged(letter, problem) { if (problem && !volume.open && !unlock.open) win.say(problem) } }
 
     Folder { id: folder; path: win.home; hidden: Settings.all.fileHidden ?? false; order: Settings.all.fileOrder ?? "name"; only: win.looks; backwards: Settings.all.fileBack ?? false; onShown: row => view.positionViewAtIndex(row, GridView.Contain) }
     Component.onCompleted: {
@@ -188,7 +206,7 @@ AppWindow {
         if (said[0] === "--empty") { change({ at: "trash:" }); empty(); return; }
         const path = folder.whole(said[show ? 1 : 0] ?? "");
         if (show && path) { change({ at: path.split("/").slice(0, -1).join("/") || "/" }); folder.show([path]); }
-        else if (path && (path === "computer:" || folder.isFolder(path))) change({ at: path });
+        else if (path && (["computer:", "network:"].includes(path) || folder.isFolder(path))) change({ at: path });
         desk.forceActiveFocus();
     }
 
@@ -202,7 +220,8 @@ AppWindow {
         const apps = one && !dir ? Computer.appsFor(one).filter(a => !a.usual).slice(0, 3) : [];
         return [{ name: "Open", go: () => openPicked() }, { name: "Open in a new tab", off: !dir, go: () => newTab(one) }, ...apps.map(a => ({ name: "Open with " + a.name, go: () => Computer.openWith(one, a.id, false) })), { name: "Quick Look", key: "Space", off: many || dir, go: () => look.show(one) },
             { name: "Cut", key: "Ctrl+X", line: true, go: () => hold(true) }, { name: "Copy", key: "Ctrl+C", go: () => hold(false) }, { name: "Paste into it", off: !dir || !Mover.held().paths?.length, go: () => { const h = Mover.held(); bring(h.paths, one, !h.cut, () => { if (h.cut) Mover.letGo(); }); } },
-            { name: "Rename", key: "F2", line: true, off: many, go: () => naming = one }, { name: "Pack into one file", go: () => Mover.pack(chosen) }, { name: "Use as wallpaper", off: !sel?.photo, go: () => Settings.set("wallpaper", one) },
+            ...phonesNear.map(p => ({ name: "Send to " + p.name, off: chosen.some(f => folder.isFolder(f)), go: () => { Computer.start(["/usr/lib/glos/glos-phone", "send", p.id, ...chosen]); win.say("On its way to " + p.name + "."); } })), ...(one && backs && one.startsWith(home + "/") ? [{ name: "Earlier versions", go: () => earlier(one) }] : []),
+            { name: "Rename", key: "F2", line: true, off: many, go: () => naming = one }, { name: "Pack into one file", go: () => Mover.pack(chosen) }, { name: "Print", key: "Ctrl+P", off: !printable, go: () => Computer.start(["glos-print", ...chosen]) }, { name: "Use as wallpaper", off: !sel?.photo, go: () => Settings.set("wallpaper", one) },
             { name: "Move to trash", key: "Delete", line: true, go: () => throwAway(chosen) }];
     }
 
@@ -213,12 +232,29 @@ AppWindow {
     Shortcut { sequences: ["Ctrl+Shift+N"]; onActivated: win.makeFolder() }
     Shortcut { sequences: ["Ctrl+F"]; onActivated: { win.finding = true; search.input.forceActiveFocus() } }
     Shortcut { sequences: ["Ctrl+L"]; onActivated: way.typing = true }
+    readonly property bool printable: !picking && !trash && chosen.length > 0 && chosen.length <= 200 && chosen.every(p => /\.(pdf|jpe?g|png|webp|gif|bmp|tiff?|heic|avif|svg|txt|md|log|csv)$/i.test(p))
+    Shortcut { sequences: ["Ctrl+P"]; enabled: win.printable; onActivated: Computer.start(["glos-print", ...win.chosen]) }
     Shortcut { sequences: ["Ctrl+H"]; onActivated: Settings.set("fileHidden", !folder.hidden) }
     Shortcut { sequences: ["Ctrl+Z"]; onActivated: Mover.undo() }
     Shortcut { sequences: ["Alt+Left", "Back"]; onActivated: win.back() }
     Shortcut { sequences: ["Alt+Right", "Forward"]; onActivated: win.ahead() }
     Shortcut { sequences: ["Alt+Up"]; onActivated: win.up() }
     Shortcut { sequences: ["F5"]; onActivated: folder.again() }
+
+    property bool backs: false // a backup is kept
+    onActiveChanged: if (active) backs = folder.peek(home + "/.config/glos/backup").includes("drive=")
+    // ---- Phones that are linked and near, and what the backup kept of a file
+    property var phonesNear: []
+    Asker { id: phoner; onSaid: what => win.phonesNear = what.all ?? [] }
+    Timer { interval: 6000; repeat: true; triggeredOnStart: true; running: win.active && !win.picking && (Settings.all.phone ?? false); onTriggered: phoner.ask(["/usr/lib/glos/glos-phone", "near"]) }
+    function earlier(path: string): void {
+        const got = Computer.run(["/usr/lib/glos/glos-backup", "earlier", path]), name = path.split("/").pop();
+        const all = got.ok ? got.out.split("\n").filter(l => l).map(l => l.split("\t")).slice(0, 10) : [];
+        if (!all.length) { ask.show(got.ok ? "No earlier versions" : "The backup drive is not here", got.ok ? "The backup has kept nothing else of \u201c" + name + "\u201d." : "Plug it in to see what it kept of \u201c" + name + "\u201d.", [{ name: "OK", blue: true }]); return; }
+        const when = d => d === "last" ? "As in the last backup" : (t => Qt.formatDate(t, "d MMMM yyyy") + ", " + When.time(t))(new Date(d.replace(/\./, ":").replace(" ", "T")));
+        const p = desk.mapToItem(menu, desk.width / 2 - 110, 60);
+        menu.show(all.map(([day, file]) => ({ name: when(day), go: () => ask.show("\u201c" + name + "\u201d, " + when(day).replace(/^As/, "as"), "Put back gives you a copy next to the one of now.", [{ name: "Cancel" }, ...(folder.isFolder(file) ? [] : [{ name: "Look at it", go: () => win.open(file) }]), { name: "Put back", blue: true, go: () => Mover.copy([file], path.split("/").slice(0, -1).join("/"), "both") }]) })), p.x, p.y);
+    }
 
     property bool finding: false // in a narrow window the search takes the place of the path
     readonly property bool list: Settings.all.fileList ?? false
@@ -269,7 +305,7 @@ AppWindow {
                 color: Tone.glassInk
                 selectionColor: "#2f97e4"; selectedTextColor: "white"
                 font { family: "Inter Variable"; pointSize: 9.75 }
-                onVisibleChanged: if (visible) { text = win.computer || win.trash ? "" : win.at.replace(win.home, "~"); forceActiveFocus(); selectAll(); }
+                onVisibleChanged: if (visible) { text = win.page || win.trash ? "" : win.at.replace(win.home, "~"); forceActiveFocus(); selectAll(); }
                 onActiveFocusChanged: if (!activeFocus) way.typing = false
                 Keys.onEscapePressed: desk.forceActiveFocus()
                 onAccepted: { const p = text.trim().replace(/^~/, win.home).replace(/(.)\/+$/, "$1"); desk.forceActiveFocus(); folder.isFolder(p) ? win.go(p) : win.say("There is no folder at \u201c" + text.trim() + "\u201d."); }
@@ -281,13 +317,13 @@ AppWindow {
             x: win.slim ? win.paneLeft : win.width - 322; y: 11
             width: win.slim ? win.width - x - 186 : 136
             hint: "Search"
-            enabled: !win.computer
+            enabled: !win.page
             onTyped: pause.restart()
             onAccepted: { folder.find = text; desk.forceActiveFocus(); folder.pick(0) }
             onEscaped: { text = ""; folder.find = ""; win.finding = false; desk.forceActiveFocus() }
             Timer { id: pause; interval: 180; onTriggered: folder.find = search.text }
         },
-        GlassKey { x: win.width - 180; y: 11; enabled: !win.computer; name: win.list ? "Show as icons" : "Show as a list"; thick: 2; path: win.list ? Icons.grid : Icons.list; onUsed: Settings.set("fileList", !win.list) },
+        GlassKey { x: win.width - 180; y: 11; enabled: !win.page; name: win.list ? "Show as icons" : "Show as a list"; thick: 2; path: win.list ? Icons.grid : Icons.list; onUsed: Settings.set("fileList", !win.list) },
         GlassKey { id: more; x: win.width - 150; y: 11; name: "More"; size: 18; thick: 3.4; path: Icons.more; onUsed: menu.show([{ name: "New folder", key: "Ctrl+Shift+N", off: !win.writable, go: () => win.makeFolder() }, { name: "Empty the trash", off: !win.trash || !folder.count, go: () => win.empty() }, { name: "New tab", key: "Ctrl+T", off: win.picking, go: () => win.newTab(win.home) }, { name: "Find in this folder", key: "Ctrl+F", off: !win.slim, go: () => { win.finding = true; search.input.forceActiveFocus() } }, { name: "Undo " + Mover.undoName, key: "Ctrl+Z", off: !Mover.undoName, go: () => Mover.undo() }, { name: "Hidden files", tick: folder.hidden, line: true, go: () => Settings.set("fileHidden", !folder.hidden) }, { name: "Details bar", off: win.picking, tick: Settings.all.fileBar ?? true, go: () => Settings.set("fileBar", !(Settings.all.fileBar ?? true)) }], win.width - 266, 47) },
         // ---- Tabs
         Row {
@@ -349,6 +385,7 @@ AppWindow {
                         GlassKey { id: out; visible: parent.modelData.away && parent.modelData.path !== "" && !win.slim; anchors { right: parent.right; rightMargin: 3; verticalCenter: parent.verticalCenter } width: 24; height: 24; size: 13; name: "Take out " + parent.name; path: Icons.eject; onUsed: { if (win.at.startsWith(parent.to)) win.go(win.home); Computer.eject(parent.modelData.device) } }
                     }
                 }
+                Place { to: "network:"; name: "Network"; path: Icons.net }
             }
         },
         // ---- The answer for another app
@@ -430,7 +467,7 @@ AppWindow {
         chosen: to !== "" && (win.at === to || (to !== "/" && to !== win.home && win.at.startsWith(to + "/")))
         onUsed: if (to) win.go(to)
         Rectangle { anchors.fill: parent; radius: 10; color: "transparent"; border { width: 2; color: "#2f9fe8" } visible: drop.containsDrag }
-        DropArea { id: drop; anchors.fill: parent; keys: ["text/uri-list"]; enabled: parent.to !== "" && parent.to !== "computer:"; onDropped: d => win.dropped(d, spot.to) }
+        DropArea { id: drop; anchors.fill: parent; keys: ["text/uri-list"]; enabled: parent.to !== "" && !["computer:", "network:"].includes(parent.to); onDropped: d => win.dropped(d, spot.to) }
     }
     function dropped(drop: var, to: string): void {
         const paths = Mover.paths(drop.urls, drop.getDataAsString("application/x-glos-files")).filter(p => p !== to && p.split("/").slice(0, -1).join("/") !== to);
@@ -447,9 +484,9 @@ AppWindow {
     Item {
         id: desk
         anchors.fill: parent
-        visible: !win.computer
+        visible: !win.page
         focus: true
-        Keys.enabled: !win.computer // the folder behind that page is not seen, so no key may reach it
+        Keys.enabled: !win.page // the folder behind that page is not seen, so no key may reach it
         property string typed: ""
         Timer { id: forget; interval: 900; onTriggered: desk.typed = "" }
         Keys.onReleased: event => { if (event.key === Qt.Key_Control) keys.ctrl = false }
@@ -660,6 +697,16 @@ AppWindow {
     }
     function askMenu(row: int): void { const item = view.itemAtIndex(row); if (!item) return; const p = item.mapToItem(menu, item.width / 2, item.height / 2); menu.show(acts(true), p.x, p.y); }
 
+    // ---- The network: folders of other computers, and phones
+    NetPage {
+        id: net
+        anchors.fill: parent
+        visible: win.network
+        onOpened: path => win.go(path)
+        onWants: (name, wrong) => who.ask(name, wrong)
+        onDoubts: (name, text) => ask.show("Is this the computer you mean?", "You have not opened \u201c" + name + "\u201d before. Go on if you know it.", [{ name: "Cancel", go: () => net.doing = "" }, { name: "Go on", blue: true, go: () => net.open(net.doing, net.calling, { trust: true }) }])
+    }
+
     // ---- This computer: the disks and how full they are
     Flickable {
         anchors.fill: parent
@@ -734,8 +781,10 @@ AppWindow {
                     required property var modelData
                     width: cards.width; height: 52
                     Rectangle { anchors.fill: parent; radius: 13; color: Tone.card }
-                    PageText { x: 72; width: parent.width - 180; anchors.verticalCenter: parent.verticalCenter; strong: true; text: (broken.modelData.name || "Volume") + " (" + broken.modelData.letter + ":) cannot be opened" }
-                    PageButton { anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } enabled: Computer.changing === ""; name: "Remove"; onUsed: ask.show("Remove this volume?", "Everything on it is erased. This cannot be undone.", [{ name: "Remove", go: () => Computer.change(["remove", Computer.layout.mark, broken.modelData.letter]) }, { name: "Keep", blue: true }]) }
+                    Glyph { x: 21; anchors.verticalCenter: parent.verticalCenter; size: 28; thick: 1.6; color: Tone.ink; path: broken.modelData.locked ? Icons.lock : Icons.drive }
+                    PageText { x: 72; width: parent.width - 180; anchors.verticalCenter: parent.verticalCenter; strong: true; text: (broken.modelData.name || "Volume") + " (" + broken.modelData.letter + (broken.modelData.locked ? ":) is locked" : ":) cannot be opened") }
+                    PageButton { visible: broken.modelData.locked; anchors { right: gone.left; rightMargin: 8; verticalCenter: parent.verticalCenter } enabled: Computer.changing === ""; blue: true; name: "Open"; onUsed: unlock.askVolume(broken.modelData.letter, (broken.modelData.name || "Volume") + " (" + broken.modelData.letter + ":)") }
+                    PageButton { id: gone; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } enabled: Computer.changing === ""; name: "Remove"; onUsed: ask.show("Remove this volume?", "Everything on it is erased. This cannot be undone.", [{ name: "Remove", go: () => Computer.change(["remove", Computer.layout.mark, broken.modelData.letter]) }, { name: "Keep", blue: true }]) }
                 }
             }
             Repeater {
@@ -811,6 +860,7 @@ AppWindow {
     }
     Acts { id: menu; parent: win.contentItem }
     Ask { id: ask; parent: win.contentItem; onAsked: Own.toFront() }
+    NetAsk { id: who; parent: win.contentItem; onAsked: Own.toFront(); onAnswered: (user, password) => net.answered(user, password); onRefused: net.doing = "" }
     Unlock { id: unlock; parent: win.contentItem; onAsked: Own.toFront() }
     VolumeSheet { id: volume; parent: win.contentItem; tell: n => folder.sizeWord(n) }
 }

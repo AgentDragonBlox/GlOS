@@ -7,12 +7,12 @@
 
 pkgname=glos-start
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc='The GlOS start-up programs: Secure Boot, the choice between GlOS and Windows, and the start-up menu'
 arch=(x86_64)
 license=(BSD-2-Clause BSD-3-Clause GPL-3.0-or-later)
 depends=(bash efibootmgr util-linux coreutils)
-makedepends=(limine refind sbsigntools librsvg inter-font binutils python)
+makedepends=(limine refind sbsigntools fwupd-efi librsvg inter-font binutils python)
 options=(!debug !strip)
 source=(glos-start choice.conf 94-glos-start.hook glos.svg windows.svg chosen.svg chosen-small.svg settings.svg off.svg black.svg empty.svg
 	shim-x64-16.1-7.x86_64.rpm) # https://dl.fedoraproject.org, Fedora 44 updates
@@ -43,6 +43,7 @@ build() {
 		open("words.efi", "wb").write(b)
 	PY
 	sign words.efi choice.efi
+	sign /usr/lib/fwupd/efi/fwupdx64.efi firmware.efi # installs updates of the firmware
 	mkdir -p choice
 	for name in glos windows chosen chosen-small black; do rsvg-convert -o choice/$name.png $name.svg; done
 	rsvg-convert -o choice/func_firmware.png settings.svg
@@ -58,6 +59,7 @@ package() {
 	install -Dm644 "$key/cert.cer" "$d/GlOS-key.cer"
 	install -Dm644 "$key/cert.pem" "$d/GlOS-key.pem"
 	install -Dm644 choice/* -t "$d/choice"
+	install -Dm644 firmware.efi "$pkgdir/usr/lib/fwupd/efi/fwupdx64.efi.signed"
 	install -Dm755 glos-start -t "$pkgdir/usr/lib/glos/"
 	install -Dm644 94-glos-start.hook -t "$pkgdir/usr/share/libalpm/hooks/"
 	install -Dm644 /usr/share/licenses/refind/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/refind"

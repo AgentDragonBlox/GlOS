@@ -11,6 +11,7 @@ hl.curve("glosMove", { type = "bezier", points = { { 0.2, 0.8 }, { 0.2, 1 } } })
 hl.animation({ leaf = "windowsMove", enabled = true, speed = 2.4, bezier = "glosMove" })
 hl.animation({ leaf = "windowsIn", enabled = true, speed = 2, bezier = "glosMove", style = "popin 94%" })
 hl.animation({ leaf = "windowsOut", enabled = true, speed = 1.4, bezier = "glosMove", style = "popin 94%" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.4, bezier = "glosMove", style = "slide" })
 hl.animation({ leaf = "layers", enabled = true, speed = 3, bezier = "glosMove" })
 hl.config({ cursor = { no_warps = true } }) -- the pointer never jumps by itself
 hl.config({ input = { follow_mouse = 2, float_switch_override_focus = 0 } }) -- a window takes the keyboard when it is clicked, the wheel works wherever the pointer is
@@ -46,12 +47,16 @@ local function box(w)
     local left, top, right, bottom = glass.frame(w.address)
     return { x = w.at.x - left - w.monitor.x, y = w.at.y - top - w.monitor.y, w = w.size.x + left + right, h = w.size.y + top + bottom }
 end
+-- The taskbar stands on one screen. Desk.qml tells which.
+local home
+function glos_home(name) if name ~= home then home = name; glos_hides(nil) end end
+local function barred(m) return not home or m.name == home or not hl.get_monitor(home) end
 local function place(w, r) glass.place(w.address, w.monitor.x + r.x, w.monitor.y + r.y, r.w, r.h) end
 
 -- The same place, but wholly on the screen and above the taskbar.
 local function inside(m, now)
     local wide, tall = room(m)
-    local edge, bars = 15, 90
+    local edge, bars = 15, barred(m) and 90 or 15
     local r = { w = math.min(now.w, wide - 2 * edge), h = math.min(now.h, tall - edge - bars) }
     r.x, r.y = math.max(edge, math.min(now.x, wide - edge - r.w)), math.max(edge, math.min(now.y, tall - bars - r.h))
     return r
@@ -61,7 +66,7 @@ end
 local EDGE, GAP = 12, 10
 local function spots(m)
     local wide, tall = room(m)
-    local deep = tall - (hides and 24 or 104)
+    local deep = tall - ((hides or not barred(m)) and 24 or 104)
     local half, side, right = (deep - GAP) / 2, (wide - 2 * EDGE - GAP) / 2, (wide + GAP) / 2
     local function r(x, y, w, h) return { x = x, y = y, w = w, h = h } end
     if tall > wide then -- a screen held upright: halves lie above each other, and quarters would be too narrow for most apps
@@ -95,26 +100,30 @@ local function overlap(a, b)
 end
 
 ---- The taskbar steps aside for a window that fills the screen.
-local covered
+local covered = {} -- by the name of the screen
 local function look()
-    local now = 0
+    local now = {}
+    for _, m in ipairs(hl.get_monitors()) do now[m.name] = 0 end
     for _, w in ipairs(hl.get_windows()) do
-        if shown(w) and not view then
-            if (w.fullscreen or 0) > 1 then now = 2 elseif about(w).spot == "full" and now == 0 then now = 1 end
+        local m = w.monitor
+        if m and shown(w) and not view then
+            about(w).on = m.name
+            if (w.fullscreen or 0) > 1 then now[m.name] = 2 elseif about(w).spot == "full" and now[m.name] == 0 then now[m.name] = 1 end
         end
     end
-    if now ~= covered then covered = now; tell("covered", now) end
+    for name in pairs(covered) do if not now[name] then covered[name] = nil end end
+    for name, much in pairs(now) do if much ~= covered[name] then covered[name] = much; tell("covered", name, much) end end
 end
 local function soon(does, ms) hl.timer(does, { timeout = ms or 20, type = "oneshot" }) end
 
-function glos_hello() covered = nil; look() end -- the taskbar has started
+function glos_hello() covered = {}; look() end -- the taskbar has started
 
 ---- Tiling: the windows share the screen in the order they were opened.
-local function lane()
+local function lane(m)
     local all = {}
     for _, address in ipairs(order) do
         local w = find(address)
-        if w and shown(w) and not about(w).away and not select(2, glass.about(address)) then all[#all + 1] = w end
+        if w and shown(w) and w.monitor and w.monitor.name == m.name and not about(w).away and not select(2, glass.about(address)) then all[#all + 1] = w end
     end
     return all
 end
@@ -139,12 +148,13 @@ local function tiles(m, count)
 end
 local function arrange()
     if not tiled or view then return end
-    local all = lane()
-    if #all == 0 then return end
-    local r = tiles(all[1].monitor, #all)
-    for i, w in ipairs(all) do
-        about(w).tile = r[i]
-        if w.address ~= held and about(w).spot ~= "full" then place(w, r[i]) end
+    for _, m in ipairs(hl.get_monitors()) do
+        local all = lane(m)
+        local r = #all > 0 and tiles(m, #all)
+        for i, w in ipairs(all) do
+            about(w).tile = r[i]
+            if w.address ~= held and about(w).spot ~= "full" then place(w, r[i]) end
+        end
     end
     soon(look)
     glos_lift()
@@ -156,7 +166,7 @@ local function free(w) -- back to its own size and place
     if not it.spot then return end
     if it.spot == "full" then glass.fill(w.address, false) end
     it.spot = nil
-    if tiled and it.tile then arrange() elseif it.own then place(w, glos_way % 2 == 1 and inside(w.monitor, it.own) or it.own) end
+    if tiled and it.tile then arrange() elseif it.own then place(w, (glos_way % 2 == 1 or it.ownOn and it.ownOn ~= w.monitor.name) and inside(w.monitor, it.own) or it.own) end
     soon(look)
     glos_lift(w)
 end
@@ -167,17 +177,17 @@ local function offer(w, spot) -- the other side is free: which window goes there
     for _, o in ipairs(hl.get_windows()) do
         if o.address ~= w.address and o.mapped then
             local s = about(o).spot
-            if shown(o) and s and s ~= "full" and overlap(s, side) then return end
+            if shown(o) and o.monitor and o.monitor.name == w.monitor.name and s and s ~= "full" and overlap(s, side) then return end
             if not s and not select(2, glass.about(o.address)) then others = others + 1 end
         end
     end
     if others == 0 then return end
     local r = spots(w.monitor)[side]
-    tell("pick", side, math.floor(r.x), math.floor(r.y), math.floor(r.w), math.floor(r.h), w.address)
+    tell("pick", side, math.floor(r.x), math.floor(r.y), math.floor(r.w), math.floor(r.h), w.address, w.monitor.name)
 end
 local function snap(w, spot, quiet)
     local it = about(w)
-    if not it.spot and not (tiled and it.tile) then it.own = box(w) end
+    if not it.spot and not (tiled and it.tile) then it.own, it.ownOn = box(w), w.monitor.name end
     if (it.spot == "full") ~= (spot == "full") then glass.fill(w.address, spot == "full") end
     it.spot = spot
     put(w, spot)
@@ -200,6 +210,50 @@ function glos_snap(address, spot)
 end
 function glos_toggle(address) local w = find(address); if w then toggle(w) end end
 
+-- To another screen, at the same place in it.
+local function carry(w, m)
+    if not w.monitor or not m or w.monitor.name == m.name then return end
+    local now, wide, tall = box(w), room(w.monitor)
+    local wide2, tall2 = room(m)
+    local space = hl.get_active_workspace(m.name)
+    if not space then return end
+    hl.dispatch(hl.dsp.window.move({ workspace = tostring(space.id), window = key(w), follow = false }))
+    w = find(w.address)
+    if not w then return end
+    local it = about(w)
+    it.on, it.lost = m.name, nil
+    if it.spot then put(w, it.spot)
+    else
+        now.x, now.y = (now.x + now.w / 2) / wide * wide2 - now.w / 2, (now.y + now.h / 2) / tall * tall2 - now.h / 2
+        place(w, inside(m, now))
+    end
+    soon(function() look(); arrange() end)
+end
+-- The screen that lies that way, or without a way the next one.
+local function beside(m, way)
+    local best, far
+    local x, y = m.x + room(m) / 2, m.y + select(2, room(m)) / 2
+    for _, o in ipairs(hl.get_monitors()) do
+        if o.name ~= m.name then
+            local dx, dy = o.x + room(o) / 2 - x, o.y + select(2, room(o)) / 2 - y
+            local fits = not way or way == "left" and dx < 0 or way == "right" and dx > 0
+            local d = math.abs(dx) + math.abs(dy)
+            if fits and (not far or d < far) then best, far = o, d end
+        end
+    end
+    return best
+end
+function glos_across(address, way)
+    local w = address and find(address) or not address and hl.get_active_window()
+    if not w or view or gone(w) or not w.monitor or select(2, glass.about(w.address)) then return end
+    local m = beside(w.monitor, way) or beside(w.monitor)
+    if not m then return end
+    tell("pick", "none")
+    carry(w, m)
+    hl.dispatch(hl.dsp.focus({ window = key(w) }))
+end
+for _, way in ipairs({ "left", "right" }) do hl.bind("SUPER + SHIFT + " .. way, function() tell("guide", "off"); glos_across(nil, way) end) end
+
 ---- Dragging.
 local zone
 local function zoneAt(m, x, y)
@@ -214,22 +268,24 @@ end
 local from = { full = { 0.5, 0 }, left = { 0, 0.5 }, right = { 1, 0.5 }, tl = { 0, 0 }, tr = { 1, 0 }, bl = { 0, 1 }, br = { 1, 1 } }
 
 local function tileAt(w, x, y) -- the tile under the pointer, and whose it is
-    for _, o in ipairs(lane()) do
+    local m = hl.get_monitor_at(x, y) or w.monitor
+    for _, o in ipairs(lane(m)) do
         local r = about(o).tile
-        if r and o.address ~= w.address and x >= r.x + w.monitor.x and x < r.x + r.w + w.monitor.x and y >= r.y + w.monitor.y and y < r.y + r.h + w.monitor.y then return o.address, r end
+        if r and o.address ~= w.address and x >= r.x + m.x and x < r.x + r.w + m.x and y >= r.y + m.y and y < r.y + r.h + m.y then return o.address, r end
     end
 end
 
 hl.on("glos.grab", function(w, move, x, y)
     if not w then return end
     local it = about(w)
+    it.lost = nil -- it stays where the person puts it now
     tell("pick", "none")
     if not move then
         if it.spot and it.spot ~= "full" then it.spot = nil end
         return
     end
     held, zone = w.address, nil
-    if not it.spot then it.before = box(w) end -- where it goes back to, if this drag ends in a snap
+    if not it.spot then it.before, it.beforeOn = box(w), w.monitor.name end -- where it goes back to, if this drag ends in a snap
     if it.spot then
         local now = box(w)
         local own = it.own or { w = 800, h = 520 }
@@ -259,6 +315,13 @@ hl.on("glos.drop", function(w, x, y)
     local to = zone
     held, zone = nil, nil
     if not w then return end
+    -- Hyprland gives it to the screen its middle is on. A landing place counts for the one the pointer is on.
+    local m = hl.get_monitor_at(x, y)
+    if to and m and w.monitor and m.name ~= w.monitor.name then
+        local space = hl.get_active_workspace(m.name)
+        if space then hl.dispatch(hl.dsp.window.move({ workspace = tostring(space.id), window = key(w), follow = false })); w = find(w.address) end
+        if not w then return end
+    end
     if tiled and about(w).tile then
         if to then
             local a, b
@@ -268,9 +331,9 @@ hl.on("glos.drop", function(w, x, y)
         return arrange()
     end
     if to then
-        local before = about(w).before
+        local before, on = about(w).before, about(w).beforeOn
         snap(w, to)
-        about(w).own, about(w).before = before or about(w).own, nil
+        if before then about(w).own, about(w).ownOn, about(w).before = before, on, nil end
         return
     end
     about(w).before = nil
@@ -284,12 +347,13 @@ end)
 local rises = { left = "tl", right = "tr", bl = "left", br = "right" }
 local sinks = { tl = "left", tr = "right", left = "bl", right = "br" }
 local function press(way)
+    tell("guide", "off")
     local w = hl.get_active_window()
     if not w or view or select(2, glass.about(w.address)) then return end
     local spot = about(w).spot
     if way == "left" or way == "right" then
         if tiled and about(w).tile then
-            local all = lane()
+            local all = lane(w.monitor)
             for i, o in ipairs(all) do
                 local other = all[i + (way == "left" and -1 or 1)]
                 if o.address == w.address and other then held = w.address; zone = other.address; held = nil
@@ -308,13 +372,14 @@ local function press(way)
     else glos_away(w.address) end
 end
 hl.bind("ALT + F4", hl.dsp.window.close())
+glos_press = press
 for _, way in ipairs({ "left", "right", "up", "down" }) do hl.bind("SUPER + " .. way, function() press(way) end) end
 
 ---- Putting away. Hyprland has no minimised windows, so they wait in a hidden space called "away".
 local function iconOf(w) -- the middle of its button on the taskbar
     local m = w.monitor or hl.get_active_monitor()
     local _, tall = room(m)
-    return icons[w.class] or 330, tall - (covered ~= 0 and covered ~= nil and 0 or 46)
+    return icons[w.class] or 330, tall - ((covered[m.name] or 0) == 0 and barred(m) and 46 or 0)
 end
 function glos_icons(places) icons = places end
 
@@ -345,24 +410,29 @@ function glos_away(address)
     local w = find(address)
     if not w or gone(w) or view then return end
     if (w.fullscreen or 0) > 0 then hl.dispatch(hl.dsp.window.fullscreen({ window = key(w) })) end
-    about(w).away = true
+    about(w).away, about(w).on = true, w.monitor.name
     local x, y = iconOf(w)
     glass.genie(address, x, y, 34, true, 420)
     local next = front(address)
     if next then hl.dispatch(hl.dsp.focus({ window = key(next) })) end
     arrange()
 end
+-- Out of the hidden space, to the screen it was on, or the one in use when that is gone.
+local function out(w)
+    local on = about(w).on
+    local m = on and hl.get_monitor(on) or hl.get_active_monitor()
+    local space = m and hl.get_active_workspace(m.name) or hl.get_active_workspace()
+    hl.dispatch(hl.dsp.window.move({ workspace = tostring(space and space.id or 1), window = key(w), follow = false }))
+end
 function glos_back(address)
     local w = find(address)
     if not w then return end
-    local x, y = iconOf(w)
     if gone(w) or about(w).away then
         about(w).away, about(w).put = nil, nil
+        if gone(w) then out(w); w = find(address); if not w then return end end
+        local x, y = iconOf(w)
         glass.genie(address, x, y, 34, false, 380)
-        if gone(w) then
-            local space = hl.get_active_workspace()
-            hl.dispatch(hl.dsp.window.move({ workspace = tostring(space and space.id or 1), window = key(w), follow = false }))
-        end
+        if about(w).spot then put(w, about(w).spot) elseif w.floating and #hl.get_monitors() > 1 then place(w, inside(w.monitor, box(w))) end
     end
     hl.dispatch(hl.dsp.focus({ window = key(w) }))
     hl.dispatch(hl.dsp.window.bring_to_top())
@@ -402,7 +472,7 @@ hl.on("window.open", function(w)
     order[#order + 1] = w.address
     tell("pick", "none")
     if not select(2, glass.about(w.address)) or not tiled then fit(w) end
-    if tiled then about(w).own = box(w); arrange() end
+    if tiled then about(w).own, about(w).ownOn = box(w), w.monitor and w.monitor.name; arrange() end
     soon(look)
 end)
 hl.on("window.close", function(w)
@@ -412,8 +482,8 @@ hl.on("window.close", function(w)
     if view then tell("view", "lost", w.address) end
     soon(function() look(); arrange() end, 40)
 end)
-for _, name in ipairs({ "window.fullscreen", "window.move_to_workspace", "workspace.active" }) do hl.on(name, function() soon(look) end) end
-hl.on("glos.edge", function(low) tell("edge", low and 1 or 0) end)
+for _, name in ipairs({ "window.fullscreen", "window.move_to_workspace", "workspace.active" }) do hl.on(name, function() soon(function() look(); if tiled and name ~= "window.fullscreen" then arrange() end end) end) end
+hl.on("glos.edge", function(low) local m = hl.get_monitor_at_cursor(); tell("edge", low and 1 or 0, m and m.name or "-") end)
 
 function glos_tile(on)
     if on == tiled then return end
@@ -421,7 +491,7 @@ function glos_tile(on)
     for _, w in ipairs(hl.get_windows()) do
         local it = about(w)
         if on then
-            if not it.spot then it.own = box(w) end
+            if not it.spot and w.monitor then it.own, it.ownOn = box(w), w.monitor.name end
             if it.spot ~= "full" then it.spot = nil end
         elseif it.tile then
             it.tile = nil
@@ -433,7 +503,7 @@ function glos_tile(on)
 end
 function glos_hides(on) -- the taskbar hides by itself, so there is more room
     if on == hides then return end
-    hides = on
+    if on ~= nil then hides = on end -- nil: the taskbar stands on another screen now
     for _, w in ipairs(hl.get_windows()) do
         local spot = about(w).spot
         if spot and shown(w) then put(w, spot) end
@@ -464,8 +534,56 @@ function glos_turned(address)
     soon(look)
 end
 
+---- A screen comes or goes. Hyprland hides the windows of one that is gone behind those of another; here they join them,
+---- and go back when it is there again.
+local function join(strays) -- strays: only those nobody can see now
+    local all = hl.get_monitors()
+    if #all == 0 or all[1].name == "FALLBACK" then return end
+    local some = false
+    for _, w in ipairs(hl.get_windows()) do
+        local it = about(w)
+        local stray = w.mapped and not gone(w) and w.monitor and not shown(w)
+        if stray or not strays and it.lost and w.mapped and not gone(w) and w.monitor then
+            some = true
+            if stray then it.lost = it.lost or it.on; it.on = nil; out(w); w = find(w.address) end
+            if w and it.spot then put(w, it.spot) elseif w and (w.fullscreen or 0) == 0 then place(w, inside(w.monitor, box(w))) end
+        end
+    end
+    if some or not strays then look(); arrange() end
+end
+local joining = 0
+hl.on("monitor.layout_changed", function()
+    joining = joining + 1
+    local mine = joining
+    soon(function() if mine == joining and not view then join(true) end end, 900) -- once it is quiet
+end)
+hl.on("monitor.removed", function(m)
+    if not m then return end
+    if view then glos_view_end() end
+    tell("pick", "none")
+    for _, w in ipairs(hl.get_windows()) do
+        local it = about(w)
+        if it.on == m.name then it.lost = m.name; it.on = nil end
+    end
+    soon(join, 260)
+end)
+hl.on("monitor.added", function(m)
+    local name = m and m.name
+    soon(function()
+        local back = name and hl.get_monitor(name)
+        if not back then return end
+        for _, w in ipairs(hl.get_windows()) do
+            local it = about(w)
+            if it.lost == name then
+                if gone(w) then it.on, it.lost = name, nil elseif w.mapped then carry(w, back) end
+            end
+        end
+        look(); arrange()
+    end, 700)
+end)
+
 ---- The keyboard on the screen. The window in use moves out from under it, and back when it is gone.
-local keys, lifted = 0, nil
+local keys, lifted, keysOn = 0, nil, nil
 local function near(a, b) return math.abs(a.x - b.x) + math.abs(a.y - b.y) + math.abs(a.w - b.w) + math.abs(a.h - b.h) < 6 end
 local function lower()
     local l = lifted
@@ -476,7 +594,7 @@ end
 local function lift(w)
     if lifted and w and lifted.address == w.address then return end
     lower()
-    if keys == 0 or not w or not w.monitor or not shown(w) or (w.fullscreen or 0) > 1 then return end
+    if keys == 0 or not w or not w.monitor or not shown(w) or (w.fullscreen or 0) > 1 or keysOn and w.monitor.name ~= keysOn then return end
     local was = box(w)
     if was.y + was.h <= keys - 8 then return end
     local to = { x = was.x, w = was.w }
@@ -485,10 +603,10 @@ local function lift(w)
     lifted = { address = w.address, spot = about(w).spot, was = was, to = to }
     place(w, to)
 end
-function glos_keys(top) -- where it begins, or 0 when it is gone
-    if top == keys then return end
+function glos_keys(top, name) -- where it begins, or 0 when it is gone, and on which screen
+    if top == keys and (top == 0 or name == keysOn) then return end
     lower()
-    keys = top
+    keys, keysOn = top, name
     lift(hl.get_active_window())
 end
 function glos_lift(w) -- it got another place meanwhile
@@ -551,7 +669,7 @@ local function lay(ms)
         local cols = n <= 3 and n or math.ceil(n / 2)
         if tall > wide then cols = n <= 3 and 1 or n <= 8 and 2 or 3 end
         local rows = math.ceil(n / cols)
-        local GX, TOP, BOT, LAB, GY = 44, 26, tall - 134, 44, 22
+        local GX, TOP, BOT, LAB, GY = 44, 118, tall - 134, 44, 22
         local zoom, tops, high, sum = 0.66, {}, {}, 0
         for r = 1, rows do
             local across, most, count = 0, 0, 0
@@ -590,7 +708,8 @@ local function lay(ms)
 end
 
 -- way: "flat" side by side, or "flip" for Flip 3D. list: the windows in the order of the taskbar.
-function glos_view(way, list)
+-- name: the screen it opens on. It shows the windows of that one and those that were put away.
+function glos_view(way, list, name)
     if view then
         view.way, view.lit = way, 1
         if way == "flip" then view.list = view.recent else view.list = view.bar end
@@ -600,15 +719,18 @@ function glos_view(way, list)
     glass.land()
     local all, awake = {}, {}
     for _, w in ipairs(hl.get_windows()) do
-        if w.mapped and w.workspace and (gone(w) or shown(w)) then all[#all + 1] = w end
+        if w.mapped and w.workspace and (gone(w) or shown(w) and (not name or w.monitor and w.monitor.name == name)) then all[#all + 1] = w end
     end
+    local mine = {}
+    for _, w in ipairs(all) do mine[w.address] = true end
+    for i = #list, 1, -1 do if not mine[list[i]] then table.remove(list, i) end end
     table.sort(all, function(a, b) return a.focus_history_id < b.focus_history_id end)
     local recent, last = {}, {}
     for _, w in ipairs(all) do table.insert(gone(w) and last or recent, w.address) end
     for _, a in ipairs(last) do recent[#recent + 1] = a end
     view = { way = way, lit = 1, awake = awake, recent = recent, bar = list }
     view.list = way == "flip" and recent or list
-    local space = hl.get_active_workspace()
+    local space = hl.get_active_workspace(name)
     for _, w in ipairs(all) do
         if (w.fullscreen or 0) > 0 then hl.dispatch(hl.dsp.window.fullscreen({ window = key(w) })) end
         if gone(w) then
@@ -664,4 +786,80 @@ for _, w in ipairs(hl.get_windows()) do
     order[#order + 1] = w.address
     if glass.about(w.address) == true then about(w).spot = "full" end
 end
-soon(function() covered, behind = nil, nil; look() end, 300)
+soon(function() covered = {}; look() end, 300)
+
+---- Several desktops: every screen has its own row, by their numbers. An empty one goes when it is left.
+local function row(m)
+    local all = {}
+    for _, s in ipairs(hl.get_workspaces()) do if (s.id or 0) > 0 and s.monitor and s.monitor.name == m.name then all[#all + 1] = s end end
+    table.sort(all, function(a, b) return a.id < b.id end)
+    return all
+end
+-- to: "next", "back", "new", a place from 1, or "id:" and its number. address: the window that goes there too. stay: only the window goes.
+function glos_space(to, address, stay)
+    local w = address and find(address)
+    local m = w and w.monitor or hl.get_active_monitor()
+    local now = m and hl.get_active_workspace(m.name)
+    if not now or view and not stay then return end
+    local all, at, top = row(m), 1, 0
+    for i, s in ipairs(all) do if s.id == now.id then at = i end end
+    for _, s in ipairs(hl.get_workspaces()) do top = math.max(top, s.id or 0) end
+    local place, id = tonumber(to), tonumber(to:match("^id:(%d+)$"))
+    if to == "next" then place = at + 1 elseif to == "back" then place = at - 1 elseif to == "new" then place = #all + 1 end
+    if not id then
+        if place < 1 then return end
+        if all[place] then id = all[place].id
+        else
+            local last = all[#all]
+            local alone = last.windows == 0 or w and last.windows == 1 and w.workspace and w.workspace.id == last.id
+            if alone then id = last.id else id = top + 1 end -- there is an empty one already
+        end
+    end
+    if w and not select(2, glass.about(w.address)) and not (w.workspace and w.workspace.id == id) then
+        local put_away = gone(w) or about(w).away
+        if view then
+            view.awake[w.address] = nil
+            glos_view_drop(w.address)
+            glass.pose(w.address, nil, 0)
+        elseif put_away then glass.pose(w.address, nil, 0) end
+        about(w).away, about(w).put = nil, nil
+        hl.dispatch(hl.dsp.window.move({ workspace = tostring(id), window = key(w), follow = false }))
+    end
+    if not stay and id ~= now.id then hl.dispatch(hl.dsp.focus({ workspace = tostring(id) })) end
+    if w and not stay then hl.dispatch(hl.dsp.focus({ window = key(w) })) end
+    soon(function() look(); arrange() end)
+end
+local function along(to) return function() local w = hl.get_active_window(); if w and not view and shown(w) then glos_space(to, w.address) end end end
+local function going(to) return function() tell("space", to) end end -- by way of the desktop, which closes the open windows view first
+for i = 1, 9 do
+    hl.bind("SUPER + " .. i, going(tostring(i)))
+    hl.bind("SUPER + SHIFT + " .. i, along(tostring(i)))
+end
+for name, to in pairs({ Next = "next", Prior = "back" }) do
+    hl.bind("SUPER + " .. name, going(to))
+    hl.bind("SUPER + SHIFT + " .. name, along(to))
+end
+hl.bind("SUPER + CTRL + right", going("next"))
+hl.bind("SUPER + CTRL + left", going("back"))
+-- Three fingers on the touchpad: sideways to the next desktop, up for the open windows, down to clear the desktop.
+hl.config({ gestures = { workspace_swipe_distance = 420, workspace_swipe_create_new = true, workspace_swipe_forever = false, workspace_swipe_cancel_ratio = 0.3, workspace_swipe_min_speed_to_force = 18, workspace_swipe_direction_lock = true } })
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+hl.gesture({ fingers = 3, direction = "up", action = function() tell("space", "view") end })
+hl.gesture({ fingers = 3, direction = "down", action = function() tell("space", "clear") end })
+
+---- For a picture of the screen: where the windows are, the front one first.
+function glos_boxes(name) -- on this screen
+    tell("box", "none")
+    local all = {}
+    for _, w in ipairs(hl.get_windows()) do if shown(w) and (not name or w.monitor and w.monitor.name == name) and not view and not about(w).away then all[#all + 1] = w end end
+    table.sort(all, function(a, b) return a.focus_history_id < b.focus_history_id end)
+    for _, w in ipairs(all) do
+        local r = box(w)
+        tell("box", r.x, r.y, r.w, r.h, ((w.fullscreen or 0) > 1 or about(w).spot == "full") and 0 or 22)
+    end
+    -- Some computers paint the pointer into every picture, so it is away for that moment. It always comes back.
+    hl.config({ cursor = { invisible = true } })
+    soon(function() tell("box", "all") end, 30)
+    soon(glos_pointer, 700)
+end
+function glos_pointer() hl.config({ cursor = { invisible = false } }) end

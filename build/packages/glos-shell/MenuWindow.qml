@@ -14,6 +14,7 @@ PanelWindow {
     readonly property Region overBar: Region { width: menu.width; height: menu.height - 39 }
 
     visible: Desk.open === name
+    screen: Desk.here
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: Desk.layer

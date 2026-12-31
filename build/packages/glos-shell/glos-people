@@ -31,7 +31,9 @@ show)
 	}
 	put "$5" face
 	put "$6" wall
+	IFS=$'\t' read -r _ _ keys _ <"$mine/look" 2>/dev/null
 	printf '%s\t%s\t%s\n' "$2" "$3" "$4" >"$mine/look.new" && mv "$mine/look.new" "$mine/look"
+	[[ $keys == "$4" ]] || { echo >/run/glos-up/keys; } 2>/dev/null # the password of a locked disk is typed on it too
 	open
 	;;
 list)

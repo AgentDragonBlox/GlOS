@@ -19,6 +19,7 @@ PanelWindow {
     readonly property real wide: small ? (windows.length > 1 ? 140 : 190) : windows.length > 4 ? 200 : windows.length > 1 ? 280 : 380
     function whole(n) { return Math.round(n / 3) * 3 }
 
+    screen: last.on ?? Desk.home
     visible: place !== null && windows.length > 0
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore

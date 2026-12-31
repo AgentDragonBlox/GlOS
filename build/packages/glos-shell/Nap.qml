@@ -27,7 +27,7 @@ Scope {
         }
     }
     // Nobody touches the keys during a film, or a game with a controller.
-    readonly property bool watching: Desk.covered === 2 && !Desk.locked
+    readonly property bool watching: (Desk.covered === 2 || Desk.awake) && !Desk.locked
     Away { minutes: nap.watching ? 0 : nap.dark; onReached: { if (nap.ask) Desk.lock(); blank.restart(); } }
     Away { minutes: nap.watching ? 0 : nap.sleep; onReached: Desk.power("sleep") }
     Away { minutes: Desk.locked && !Machine.virtual ? 0.75 : 0; onReached: nap.screens(false) } // locked by hand: nobody needs to see it for long
@@ -65,6 +65,6 @@ Scope {
         else if (!low && before !== null) { if (PowerProfiles.profile === PowerProfile.PowerSaver) PowerProfiles.profile = before; before = null; }
     }
     readonly property bool empty: Machine.hasBattery && !Machine.charging && Machine.charge <= 3 && Machine.charge > 0
-    onEmptyChanged: if (empty) { Notices.tell("The battery is empty", "The computer sleeps in a moment. Plug in the charger.", "", "bat"); last.restart(); } else last.stop()
+    onEmptyChanged: if (empty) last.restart(); else last.stop() // Keeper says so
     Timer { id: last; interval: 20000; onTriggered: Desk.power("sleep") }
 }

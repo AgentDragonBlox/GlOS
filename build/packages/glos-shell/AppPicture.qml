@@ -49,6 +49,6 @@ Item {
         text: clock.date.getDate()
         color: "#24384b"
         font { family: "Inter Variable"; pixelSize: Math.max(1, Math.round(picture.size * 0.39)); weight: Font.Bold; letterSpacing: -0.4 }
-        SystemClock { id: clock; precision: SystemClock.Hours; enabled: picture.icon === "calendar" }
+        SystemClock { id: clock; precision: SystemClock.Hours; enabled: When.ticking && picture.icon === "calendar" }
     }
 }

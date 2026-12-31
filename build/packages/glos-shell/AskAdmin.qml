@@ -14,7 +14,8 @@ Scope {
     readonly property string what: /^net\.reactivated\.fprint/.test(flow?.actionId ?? "") ? "Then your fingers can be changed." : flow?.actionId === "org.glos.admin" ? "GlOS wants to change something for the whole computer." : flow?.message ?? ""
 
     PanelWindow {
-        visible: agent.isActive
+        visible: agent.isActive && Desk.asked !== null
+        screen: Desk.asked
         color: "transparent"
         anchors { left: true; right: true; top: true; bottom: true }
         exclusionMode: ExclusionMode.Ignore

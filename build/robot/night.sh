@@ -98,16 +98,16 @@ ours() { # the owner's packages and the recipes are the ones the owner signed fo
 
 make_room() { # a clean Arch of that day, to build in and to run the pretend computer from
 	local want
-	if [[ -f $room/ready && $(<$room/ready) == "$day" ]]; then mount --bind $room $room; return 0; fi
+	mapfile -t want < <(for name in "${built[@]}"; do needs "$name" all; done | sort -u)
+	if [[ -f $room/ready && $(<$room/ready) == "$day ${want[*]}" ]]; then mount --bind $room $room; return 0; fi
 	rm -rf /var/tmp/glos-robot/room; mkdir -p $room
 	conf "$day" >$work/room.conf
-	mapfile -t want < <(for name in "${built[@]}"; do needs "$name" all; done | sort -u)
 	pacstrap -C $work/room.conf -c -G -M $room base-devel hyprland "${want[@]}" qemu-system-x86 qemu-hw-display-virtio-gpu qemu-hw-display-virtio-vga >$work/room.log 2>&1 || { tail -15 $work/room.log; fail "Arch of $day does not fit together"; return 1; }
 	mount --bind $room $room # a place of its own, as arch-chroot likes it
 	inside useradd -m builder
 	printf 'MAKEFLAGS="-j%s"\nPKGEXT=".pkg.tar.zst"\n' "$(nproc)" >$room/etc/makepkg.conf.d/glos.conf
 	echo glos-robot >$room/etc/hostname # the self-tests of our apps look for it
-	echo "$day" >$room/ready
+	echo "$day ${want[*]}" >$room/ready
 }
 version() { inside pacman -Q "$1" 2>/dev/null | cut -d' ' -f2; }
 key_of() { # changes when the package has to be built again

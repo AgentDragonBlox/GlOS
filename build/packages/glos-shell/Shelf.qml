@@ -23,8 +23,8 @@ Singleton {
     readonly property real least: 0.7
     readonly property real most: 2.2
     readonly property int gap: 16
-    readonly property int wide: Quickshell.screens[0]?.width ?? 1440
-    readonly property int high: Quickshell.screens[0]?.height ?? 810
+    readonly property int wide: Screens.home?.width ?? 1440
+    readonly property int high: Screens.home?.height ?? 810
 
     readonly property var list: (Settings.all.gadgetList ?? []).filter(g => kinds.some(k => k.kind === g.kind))
     property var moving: null // the one the mouse is moving or pulling larger, as it is now

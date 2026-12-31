@@ -21,7 +21,6 @@ water.SetPosition(Window.GetX() + left + Math.Int((61.4 + 22 - 15) * unit + 0.5)
 RISE = 135;
 SWAY = 90;
 frame = 0;
-asked = 0;
 
 fun picture(n) {
     if (n < RISE) return Image("rise-" + n + ".png").Scale(inner, inner);
@@ -29,29 +28,127 @@ fun picture(n) {
     if (!sway[n]) sway[n] = Image("sway-" + n + ".png").Scale(inner, inner);
     return sway[n];
 }
-fun refresh() {
-    water.SetImage(picture(frame));
-    frame++;
-}
-Plymouth.SetRefreshFunction(refresh);
 
-// The disk lock, and anything else that needs an answer.
-question = Sprite();
-dots = Sprite();
+// ---- The disk lock. The O stays empty for as long as the disk is locked: each letter lets a little water in,
+// and when it was the right password, the rest follows.
+fun has(text, word) {
+    for (at = 0; at <= text.Length() - word.Length(); at++) if (text.SubString(at, at + word.Length()) == word) return 1;
+    return 0;
+}
+deep = Math.Int(tall * 0.046 + 0.5);
+long = Math.Int(tall * 0.31 + 0.5);
+fx = Window.GetX() + Math.Int((wide - long) / 2);
+fy = Window.GetY() + Math.Int(tall * 0.665);
+font = "Inter " + Math.Int(tall * 0.0118 + 0.5);
+field = Sprite();
+hint = Sprite();
+below = Sprite();
+above = Sprite();
+MOST = 22; // dots that fit
+pearl = Math.Int(deep * 0.11 + 0.5) * 2; // drawn in every size from 6 to 40, for they are too small to be made to fit
+gap = Math.Int((long - deep) / MOST);
+if (pearl < 6) pearl = 6;
+if (pearl > 40) pearl = 40;
+for (i = 0; i < MOST; i++) dot[i] = Sprite();
+asking = 0; // somebody has to type
+checking = 0; // it was sent. Nobody knows yet whether it was right
+typed = 0;
+wrong = 0; // how often it was not right
+other = 0;
+fresh = 0; // nothing has been typed since
+light = 0; // how visible it all is
+shake = 0;
+said = "";
+
+fun put() {
+    x = fx;
+    if (shake > 0) x = fx + Math.Int(Math.Sin(shake * 1.3) * shake * deep * 0.016);
+    field.SetPosition(x, fy, 3);
+    field.SetOpacity(light);
+    hint.SetPosition(x + Math.Int((long - hint_wide) / 2), fy + Math.Int((deep - hint_tall) / 2), 4);
+    if (typed == 0 && !checking) hint.SetOpacity(light * 0.5); else hint.SetOpacity(0);
+    n = typed;
+    if (n > MOST) n = MOST;
+    from = x + Math.Int((long - n * gap + gap - pearl) / 2);
+    for (i = 0; i < MOST; i++) {
+        dot[i].SetPosition(from + i * gap, fy + Math.Int((deep - pearl) / 2), 4);
+        if (i < n) dot[i].SetOpacity(light); else dot[i].SetOpacity(0);
+    }
+}
+fun note() {
+    text = "";
+    if (Plymouth.GetCapslockState()) text = "Caps Lock is on";
+    else if (fresh && wrong > 2) text = "That is not it. Your recovery key works here too.";
+    else if (fresh && wrong > 0) text = "That is not it. Try again.";
+    if (text != said) {
+        said = text;
+        if (text != "") {
+            words = Image.Text(text, 1, 0.80, 0.45, 1, font);
+            below.SetImage(words);
+            below.SetPosition(Window.GetX() + Math.Int((wide - words.GetWidth()) / 2), fy + Math.Int(deep * 1.35), 3);
+        }
+    }
+    if (text == "") below.SetOpacity(0); else below.SetOpacity(light);
+}
+fun ready() { // drawn once, when it is needed for the first time
+    if (field_there) return;
+    global.field_there = 1;
+    field.SetImage(Image("field.png").Scale(long, deep));
+    pearly = Image("dot-" + pearl + ".png");
+    for (i = 0; i < MOST; i++) dot[i].SetImage(pearly);
+    words = Image.Text("Password", 1, 1, 1, 1, font);
+    hint.SetImage(words);
+    global.hint_wide = words.GetWidth();
+    global.hint_tall = words.GetHeight();
+}
+field_there = 0; hint_wide = 0; hint_tall = 0;
+
 fun ask(prompt, count) {
-    line = "";
-    for (i = 0; i < count; i++) line += "\u2022 ";
-    if (count == 0) line = "Type your password";
-    q = Image.Text(prompt, 1, 1, 1, 1, "Inter 15");
-    d = Image.Text(line, 0.6, 0.75, 0.9, 1, "Inter 15");
-    question.SetImage(q);
-    dots.SetImage(d);
-    question.SetPosition(Window.GetX() + (wide - q.GetWidth()) / 2, Window.GetY() + tall * 0.7, 3);
-    dots.SetPosition(Window.GetX() + (wide - d.GetWidth()) / 2, Window.GetY() + tall * 0.7 + 40, 3);
+    ready();
+    if (!asking) {
+        global.asking = 1;
+        global.checking = 0;
+        if (wrong > 0) global.shake = 18;
+        global.fresh = 1;
+        // Only what is not about the disk of GlOS needs words.
+        global.other = !has(prompt, "glos");
+        if (other) {
+            words = Image.Text(prompt, 1, 1, 1, 1, font);
+            above.SetImage(words);
+            above.SetPosition(Window.GetX() + Math.Int((wide - words.GetWidth()) / 2), fy - Math.Int(deep * 0.9), 3);
+        }
+    }
+    if (count > 0) global.fresh = 0;
+    global.typed = count;
 }
 fun normal() {
-    question.SetImage(Image(1, 1));
-    dots.SetImage(Image(1, 1));
+    if (asking) { global.asking = 0; global.checking = 1; global.wrong++; }
 }
+fun opened() { global.checking = 0; }
+Plymouth.SetRootMountedFunction(opened); // it was right
 Plymouth.SetDisplayPasswordFunction(ask);
 Plymouth.SetDisplayNormalFunction(normal);
+
+fun refresh() {
+    if (asking) {
+        goal = typed * 7;
+        if (goal > 84) goal = 84;
+        if (frame > RISE) frame = RISE;
+        if (frame > goal + 4) frame -= 4;
+        else if (frame < goal) frame++;
+        if (light < 1) light += 0.1;
+        if (shake > 0) shake--;
+    } else if (checking) { // the water stands still, and the dots stay
+        checking++;
+        if (checking > 600) checking = 0;
+        if (light > 0.5) light -= 0.05;
+    } else {
+        frame++;
+        if (light > 0) light -= 0.1;
+    }
+    if (light > 1) light = 1;
+    if (light < 0) light = 0;
+    water.SetImage(picture(frame));
+    if (field_there) { put(); note(); above.SetOpacity(light * other); }
+}
+Plymouth.SetRefreshFunction(refresh);

@@ -1,0 +1,87 @@
+#!/usr/bin/python3 -I
+"""Gets apps from Flathub, for "Choose apps" in Settings and for Files.
+  list              brings the store's list up to date if it is old, for the pictures of the apps
+  get ID...         gets them one after the other, in the background. How it goes is in $XDG_RUNTIME_DIR/glos-get.json:
+                    { all: [ids], here: [ids], now: id, part: 0..1, wrong: { id: why }, done }
+"""
+import json, os, re, subprocess, sys, time
+import gi
+gi.require_version("Flatpak", "1.0")
+from gi.repository import Flatpak, GLib
+
+at = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "glos-get.json")
+what = sys.argv[1:]
+if len(what) < 1 or what[0] not in ("list", "get", "work") or not all(re.fullmatch(r"[A-Za-z0-9_.-]+", a) for a in what[1:]):
+    sys.exit(__doc__)
+
+if what[0] == "list":
+    icons = "/var/lib/flatpak/appstream/flathub/x86_64/active/icons/128x128"
+    if not os.path.isdir(icons) or time.time() - os.stat("/var/lib/flatpak/appstream/flathub/x86_64/.timestamp").st_mtime > 14 * 86400:
+        subprocess.run(["flatpak", "update", "--system", "--appstream", "--noninteractive", "flathub"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    sys.exit(0 if os.path.isdir(icons) else 1)
+
+if what[0] == "get":  # it goes on when Settings is closed
+    try: before = json.load(open(at))
+    except (OSError, ValueError): before = {"done": True}
+    going = subprocess.run(["systemctl", "--user", "is-active", "-q", "glos-get"]).returncode == 0
+    if going:  # these come after the ones that are being fetched
+        with open(at + ".more", "a") as f: f.write("\n".join(what[1:]) + "\n")
+        sys.exit(0)
+    json.dump({"all": what[1:], "here": [], "now": what[1], "part": 0, "wrong": {}, "done": False}, open(at, "w"))
+    sys.exit(subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--unit=glos-get", sys.argv[0], "work", *what[1:]]).returncode)
+
+state = {"all": what[1:], "here": [], "now": "", "part": 0, "wrong": {}, "done": False}
+last = [0]
+def tell(now=False):
+    if not now and time.monotonic() - last[0] < 0.4: return
+    last[0] = time.monotonic()
+    with open(at + ".new", "w") as f: json.dump(state, f)
+    os.replace(at + ".new", at)
+def more():
+    try:
+        new = open(at + ".more").read().split()
+        os.remove(at + ".more")
+        state["all"] += [n for n in new if n not in state["all"]]
+    except OSError: pass
+names, i = [], 0
+while True:
+    more()
+    if i >= len(state["all"]): break
+    app = state["all"][i]; i += 1
+    state.update(now=app, part=0); tell(True)
+    try:
+        store = Flatpak.Installation.new_system(None)
+        job = Flatpak.Transaction.new_for_installation(store, None)
+        job.set_no_interaction(True)
+        job.add_default_dependency_sources()
+        sizes = {}
+        def ready(t):
+            for op in t.get_operations(): sizes[op.get_ref()] = [op.get_download_size() or 1, 0]
+            return True
+        def begins(t, op, progress):
+            def goes(p):
+                size = sizes.setdefault(op.get_ref(), [1, 0]); size[1] = p.get_progress() / 100
+                state["part"] = round(min(0.99, sum(a * b for a, b in sizes.values()) / sum(a for a, _ in sizes.values())), 3); tell()
+            progress.set_update_frequency(300); progress.connect("changed", goes)
+        def wrong(t, op, error, details): return False
+        job.connect("ready", ready); job.connect("new-operation", begins); job.connect("operation-error", wrong)
+        job.add_install("flathub", f"app/{app}/x86_64/stable", None)
+        job.run(None)
+        state["here"].append(app)
+    except GLib.Error as e:
+        if e.matches(Flatpak.Error.quark(), Flatpak.Error.ALREADY_INSTALLED): state["here"].append(app)
+        elif e.matches(Flatpak.Error.quark(), Flatpak.Error.OUT_OF_SPACE) or "space" in e.message: state["wrong"][app] = "There is not enough free space."
+        elif re.search(r"resolve|connect|network|time.?out|summary|Unable to load", e.message, re.I): state["wrong"][app] = "The store could not be reached."
+        else: state["wrong"][app] = "It could not be installed."
+        print(app, e.message, file=sys.stderr)
+    tell(True)
+state.update(now="", part=0, done=True); tell(True)
+def called(app):
+    try: return re.search(r"^Name=(.*)$", open(f"/var/lib/flatpak/exports/share/applications/{app}.desktop").read(), re.M)[1]
+    except (OSError, TypeError): return app.split(".")[-1]
+here = [called(a) for a in state["here"]]
+if here:
+    words = here[0] if len(here) == 1 else ", ".join(here[:-1]) + " and " + here[-1] if len(here) < 4 else f"{len(here)} apps"
+    subprocess.run(["notify-send", "-a", "App store", "-i", state["here"][0], words + (" is" if len(here) == 1 else " are") + " ready", "In the start menu."])
+if state["wrong"]:
+    subprocess.run(["notify-send", "-a", "App store", "-i", "io.github.kolunmi.Bazaar", ("One app" if len(state["wrong"]) == 1 else f"{len(state['wrong'])} apps") + " did not come", next(iter(state["wrong"].values()))])

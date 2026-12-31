@@ -1,5 +1,6 @@
 import GlOS
 import QtQuick
+import Quickshell
 
 SetPage {
     id: page
@@ -21,6 +22,7 @@ SetPage {
     }
     SetGroup {
         SetRow { name: "Tile windows"; help: "New windows arrange themselves side by side."; Flip { name: "Tile windows"; on: Machine.tiled; onUsed: Machine.tileWindows(!on) } }
+        SetRow { name: "Several desktops"; help: "Swipe sideways with three fingers on the touchpad, or press Windows and a number."; PageButton { name: "Show"; onUsed: Quickshell.execDetached(["qs", "-p", "/usr/share/glos/shell", "ipc", "call", "desk", "windows", "flat"]) } }
     }
     SetGroup {
         SetRow { name: "Trash on the desktop"; help: "It is always in Files too."; Flip { name: "Trash on the desktop"; on: Settings.all.deskTrash ?? true; onUsed: Settings.set("deskTrash", !on) } }
@@ -38,8 +40,10 @@ SetPage {
     }
     PageText { x: 14; width: parent.width - 28; faint: true; text: "You can also right-click the desktop. Drag a gadget to move it, or pull its corner to resize it." }
     SetGroup {
-        SetRow { name: "Taskbar"; Choice { name: "Taskbar"; options: [{ value: false, name: "Always shown" }, { value: true, name: "Hides itself" }]; value: Settings.all.barHides ?? false; onPicked: v => Settings.set("barHides", v) } }
+        title: "Taskbar"
+        SetRow { name: "Hides itself"; help: "Comes up when you point at the bottom edge."; Flip { name: "Hides itself"; on: Settings.all.barHides ?? false; onUsed: Settings.set("barHides", !on) } }
         SetRow { name: "Small window pictures"; help: "Appear when you point at an open app."; Flip { name: "Small window pictures"; on: Settings.all.peek ?? true; onUsed: Settings.set("peek", !on) } }
+        SetRow { name: "Apps in the background"; help: "Such as a chat. They wait in a drop beside the right bar."; Flip { name: "Apps in the background"; on: Settings.all.trayDrop ?? true; onUsed: Settings.set("trayDrop", !on) } }
     }
     SetPhotos {
         id: photos

@@ -1,2 +1,4 @@
 # The owner of the computer may change it, after typing the password.
 %wheel ALL=(ALL:ALL) ALL
+# Whoever got in with the recovery key chooses a new password once, without knowing the old one.
+%wheel ALL=(root) NOPASSWD: /usr/lib/glos/glos-lock renew

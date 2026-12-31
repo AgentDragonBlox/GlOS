@@ -6,12 +6,14 @@
 #   size MARK LETTER SIZE       smaller, or larger into the free room right behind it
 #   name MARK LETTER NAME
 #   remove MARK LETTER          with everything on it
+#   unlock MARK LETTER          a locked one that this GlOS does not know yet. The password comes in by stdin.
 #   apps LETTER                 keeps the apps from the App store there
 #   steam [LETTER]              keeps this person's Steam games there; without a letter, says where they are. Not for the administrator.
 # MARK is what list said, so nothing happens when the disk is no longer what the person saw. Says "doing WORD", "at N" and "done".
 # A volume is known by the name of its part, GlOS-D, on the disk that GlOS itself is on. Nothing about it is written down in the
 # system, so it is also there after going back to an earlier version, or after GlOS was replaced by a new one.
 # Every other part of the disk is compared before and after each change.
+# When GlOS is locked (glos-lock), a new volume is locked too. Then what is on it is one step further: /dev/mapper/glos-D.
 set -euo pipefail
 export PATH=/usr/bin LC_ALL=C.UTF-8
 umask 022
@@ -22,36 +24,40 @@ OPTIONS=noatime,compress=zstd:3,nosuid,nodev
 store=/var/lib/flatpak
 log=/var/log/glos-volumes.log
 flag=/var/lib/glos/apps-moving
+key=/var/lib/glos/lock.key # opens the locked ones
 exec 3>&1 4>&2
 say() { echo "$1" >&3 || true; [[ /dev/fd/1 -ef /dev/fd/3 ]] || echo "== $1"; } 2>/dev/null
 fail() { echo "$1" >&4 || true; [[ ! /dev/fd/2 -ef /dev/fd/4 ]] && echo "!! $1" >&2; exit 2; } 2>/dev/null
 clean() { tr -d '\000-\037\177"\\/' <<<"$1" | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-24; }
 
 # ---- What there is. Each piece of the disk is one line of these, in the order they lie there; from and to are bytes.
-declare -a node num from to id kind label
+declare -a node num from to id kind label dev # dev is what its files are on
 root= disk= total=0
 scan() {
-	local line at i first=$MB
+	local line at i first=$MB top
 	declare -A had=()
-	node=() num=() from=() to=() id=() kind=() label=()
+	node=() num=() from=() to=() id=() kind=() label=() dev=()
 	root=$(findmnt -no SOURCE /) root=${root%%\[*}
-	[[ $(findmnt -no FSTYPE /) == btrfs && $root == /dev/* && $(lsblk -dnro TYPE "$root") == part ]] || return 1
-	disk=$(lsblk -dnro PKNAME "$root")
+	[[ $(findmnt -no FSTYPE /) == btrfs && $root == /dev/* ]] || return 1
+	top=$root
+	[[ $(lsblk -dnro TYPE "$root") != crypt ]] || top=$(lsblk -nsrpo NAME,TYPE "$root" | awk '$2 == "part" { print $1 }')
+	[[ $(lsblk -dnro TYPE "$top") == part ]] || return 1
+	disk=$(lsblk -dnro PKNAME "$top")
 	[[ -n $disk && $(lsblk -dnro PTTYPE "/dev/$disk") == gpt ]] || return 1
 	[[ $(ls "/sys/fs/btrfs/$(findmnt -no UUID /)/devices" | wc -l) == 1 ]] || return 1
 	total=$(($(<"/sys/block/$disk/size") * 512))
-	add() { node+=("$1") num+=("$2") from+=("$3") to+=("$4") id+=("$5") kind+=("$6") label+=("$7"); }
+	add() { node+=("$1") num+=("$2") from+=("$3") to+=("$4") id+=("$5") kind+=("$6") label+=("$7") dev+=("${8:-}"); }
 	while IFS= read -r line; do
-		[[ $line =~ ^NAME=\"([^\"]*)\"\ PARTTYPE=\"([^\"]*)\"\ PARTUUID=\"([^\"]*)\"\ PARTLABEL=\"([^\"]*)\"\ LABEL=\"([^\"]*)\"$ ]] || return 1
-		local name=${BASH_REMATCH[1]} type=${BASH_REMATCH[2],,} uuid=${BASH_REMATCH[3],,} part=${BASH_REMATCH[4]} title=${BASH_REMATCH[5]} what=other
+		[[ $line =~ ^NAME=\"([^\"]*)\"\ PARTTYPE=\"([^\"]*)\"\ PARTUUID=\"([^\"]*)\"\ PARTLABEL=\"([^\"]*)\"\ LABEL=\"([^\"]*)\"\ FSTYPE=\"([^\"]*)\"$ ]] || return 1
+		local name=${BASH_REMATCH[1]} type=${BASH_REMATCH[2],,} uuid=${BASH_REMATCH[3],,} part=${BASH_REMATCH[4]} title=${BASH_REMATCH[5]} fs=${BASH_REMATCH[6]} what=other on=/dev/${BASH_REMATCH[1]}
 		[[ -e /sys/block/$disk/$name/start ]] || continue
 		at=$(($(<"/sys/block/$disk/$name/start") * 512))
 		((first < at)) && ((at / MB * MB - (first + MB - 1) / MB * MB >= MB)) && add "" 0 $(((first + MB - 1) / MB * MB)) $((at / MB * MB)) "" free ""
-		if [[ /dev/$name == "$root" ]]; then what=C title=GlOS
-		elif [[ $part =~ ^GlOS-([D-Z])$ && $type == 0fc63daf-8483-4772-8e79-3d69d8477de4 && -z ${had[$part]:-} ]]; then what=${BASH_REMATCH[1]} had[$part]=1; fi
+		if [[ /dev/$name == "$top" ]]; then what=C title=GlOS on=$root
+		elif [[ $part =~ ^GlOS-([D-Z])$ && $type == 0fc63daf-8483-4772-8e79-3d69d8477de4 && -z ${had[$part]:-} ]]; then what=${BASH_REMATCH[1]} had[$part]=1; [[ $fs != crypto_LUKS ]] || on=/dev/mapper/glos-$what; fi
 		first=$((at + $(<"/sys/block/$disk/$name/size") * 512))
-		add "$name" "$(<"/sys/block/$disk/$name/partition")" "$at" "$first" "$uuid" "$what" "$(clean "$(printf '%b' "$title")")"
-	done < <(lsblk -nP -x START -o NAME,PARTTYPE,PARTUUID,PARTLABEL,LABEL "/dev/$disk" | grep -v "^NAME=\"$disk\" ")
+		add "$name" "$(<"/sys/block/$disk/$name/partition")" "$at" "$first" "$uuid" "$what" "$(clean "$(printf '%b' "$title")")" "$on"
+	done < <(lsblk -nP -x START -o NAME,PARTTYPE,PARTUUID,PARTLABEL,LABEL,FSTYPE "/dev/$disk" | grep -v "^NAME=\"$disk\" ")
 	at=$(((total - MB) / MB * MB)) first=$(((first + MB - 1) / MB * MB)) # the table has a second copy in the last bit
 	((at - first < MB)) || add "" 0 "$first" "$at" "" free ""
 	mark=$(for i in "${!node[@]}"; do echo "$disk $total ${node[i]} ${num[i]} ${from[i]} ${to[i]} ${id[i]} ${kind[i]}"; done | sha256sum | cut -c1-24)
@@ -62,7 +68,13 @@ which_one() { # letter: its place in the lists
 	return 1
 }
 where() { [[ $1 == C ]] && echo / || echo "/mnt/$1"; }
-here() { [[ $1 == C ]] || [[ $(findmnt -no SOURCE "/mnt/$1" 2>/dev/null | tail -1) == "/dev/${node[$(which_one "$1")]}[/@files]" ]]; }
+here() { [[ $1 == C ]] || [[ $(findmnt -no SOURCE "/mnt/$1" 2>/dev/null | tail -1) == "${dev[$(which_one "$1")]}[/@files]" ]]; }
+locked() { [[ ${dev[$1]} == /dev/mapper/* ]]; }
+head_of() { if locked "$1"; then cryptsetup status "${dev[$1]##*/}" | awk '$1 == "offset:" { print $2 * 512 }'; else echo 0; fi; } # the lock itself takes some room at the start
+full() { # its files may use all of the part
+	! locked "$1" || cryptsetup resize --key-file "$key" "${dev[$1]##*/}" || return 1
+	btrfs filesystem resize max "$(where "${kind[$1]}")"
+}
 used() { stat -f -c '%S %b %f' "$(where "$1")" | awk '{ printf "%d", $1 * ($2 - $3) }'; }
 least() { # how small a volume can get: what is on it, and room to breathe
 	local i=$1 letter=${kind[$1]} size need floor=$LEAST spare=$GB
@@ -78,7 +90,7 @@ behind() { local n=$(($1 + 1)); if [[ ${kind[n]:-} == free ]]; then echo "${to[n
 apps_at() { # the letter of the volume that the store apps are on
 	local from_node i
 	from_node=$(findmnt -no SOURCE "$store" 2>/dev/null | tail -1) from_node=${from_node%%\[*}
-	for i in "${!node[@]}"; do [[ -z ${node[i]} || /dev/${node[i]} != "$from_node" || ${kind[i]} != [C-Z] ]] || { echo "${kind[i]}"; return; }; done
+	for i in "${!node[@]}"; do [[ -z ${node[i]} || ${dev[i]} != "$from_node" || ${kind[i]} != [C-Z] ]] || { echo "${kind[i]}"; return; }; done
 	echo C
 }
 list() {
@@ -94,7 +106,7 @@ list() {
 			if here "${kind[i]}"; then
 				printf '%s{"kind":"volume","letter":"%s","name":"%s","path":"%s","size":%s,"used":%s,"least":%s,"most":%s}' "$comma" "${kind[i]}" "${label[i]}" "$(where "${kind[i]}")" "$size" "$(used "${kind[i]}")" "$(least "$i")" $(($(behind "$i") - from[i]))
 			else
-				printf '%s{"kind":"volume","letter":"%s","name":"%s","path":"","size":%s,"used":0,"least":%s,"most":%s}' "$comma" "${kind[i]}" "${label[i]}" "$size" "$size" "$size"
+				printf '%s{"kind":"volume","letter":"%s","name":"%s","path":"","locked":%s,"size":%s,"used":0,"least":%s,"most":%s}' "$comma" "${kind[i]}" "${label[i]}" "$(locked "$i" && echo true || echo false)" "$size" "$size" "$size"
 			fi ;;
 		esac
 		comma=,
@@ -107,26 +119,30 @@ fs_bytes() { btrfs inspect-internal dump-super "$1" | awk '$1 == "dev_item.total
 bring() { # letter
 	local i at="/mnt/$1"
 	i=$(which_one "$1")
-	here "$1" || { mkdir -p "$at" && mount -t btrfs -o "subvol=@files,$OPTIONS" "/dev/${node[i]}" "$at"; }
+	here "$1" && return
+	if locked "$i" && [[ ! -e ${dev[i]} ]]; then
+		[[ -s $key ]] && cryptsetup open --token-type none --key-file "$key" "/dev/${node[i]}" "${dev[i]##*/}" || return 1
+	fi
+	mkdir -p "$at" && mount -t btrfs -o "subvol=@files,$OPTIONS" "${dev[i]}" "$at"
 }
 fill() { # When the power went in the middle of making one larger, the rest is done here.
 	local i=$1 real
-	real=$(($(<"/sys/class/block/${node[i]}/size") * 512))
-	(($(fs_bytes "/dev/${node[i]}") + 4 * MB > real)) || btrfs filesystem resize max "$(where "${kind[i]}")"
+	real=$(blockdev --getsize64 "${dev[i]}")
+	(($(fs_bytes "${dev[i]}") + 4 * MB > real)) || btrfs filesystem resize max "$(where "${kind[i]}")"
 }
 bring_apps() {
 	local i
 	[[ $(findmnt -no FSTYPE "$store" 2>/dev/null | tail -1) == btrfs && $(apps_at) == C ]] || return 0
 	for i in "${!kind[@]}"; do
 		[[ ${kind[i]} == [D-Z] ]] || continue
-		! mount -t btrfs -o "subvol=@apps,$OPTIONS" "/dev/${node[i]}" "$store" 2>/dev/null || return 0
+		! mount -t btrfs -o "subvol=@apps,$OPTIONS" "${dev[i]}" "$store" 2>/dev/null || return 0
 	done
 }
 sweep() { # half of the apps, from a move during which the power went
 	local i half top=/run/glos/sweep
 	[[ -e $flag ]] || return 0
 	for i in "${!kind[@]}"; do
-		[[ ${kind[i]} == [C-Z] ]] && mkdir -p $top && mount -o subvolid=5 "/dev/${node[i]}" $top 2>/dev/null || continue
+		[[ ${kind[i]} == [C-Z] ]] && mkdir -p $top && mount -o subvolid=5 "${dev[i]}" $top 2>/dev/null || continue
 		for half in $top/@apps.copy $top/@apps.new; do [[ ! -d $half ]] || btrfs -q subvolume delete "$half" || true; done
 		umount $top
 	done
@@ -174,21 +190,22 @@ ready() { # looks at everything once more and keeps the table as it was
 }
 smaller() { # place in the lists, its new end. First what is on it moves together, then the part is cut.
 	local i=$1 end=$2 at want
-	at=$(where "${kind[i]}") want=$((end - from[i]))
+	at=$(where "${kind[i]}") want=$((end - from[i] - $(head_of "$i")))
 	btrfs filesystem resize $((want - 16 * MB)) "$at" ||
 		{ btrfs balance start -dusage=70 -musage=50 "$at" && btrfs filesystem resize $((want - 16 * MB)) "$at"; } ||
 		{ btrfs filesystem resize max "$at"; return 1; }
 	btrfs filesystem sync "$at"
-	(($(fs_bytes "/dev/${node[i]}") <= want)) || return 1
-	if write "${num[i]}" "${from[i]}" "$end" "${id[i]}"; then btrfs filesystem resize max "$at"; return; fi
+	(($(fs_bytes "${dev[i]}") <= want)) || return 1
+	! locked "$i" || cryptsetup resize --key-file "$key" --size $((want / 512)) "${dev[i]##*/}" || { full "$i"; return 1; }
+	if write "${num[i]}" "${from[i]}" "$end" "${id[i]}"; then full "$i"; return; fi
 	# Still the old part: back to what it was, but only when the table and the kernel agree about that.
-	if write "${num[i]}" "${from[i]}" "${to[i]}" "${id[i]}"; then btrfs filesystem resize max "$at"; fi
+	if write "${num[i]}" "${from[i]}" "${to[i]}" "${id[i]}"; then full "$i"; fi
 	return 1
 }
 larger() {
 	local i=$1 end=$2
 	write "${num[i]}" "${from[i]}" "$end" "${id[i]}" || { write "${num[i]}" "${from[i]}" "${to[i]}" "${id[i]}"; return 1; }
-	btrfs filesystem resize max "$(where "${kind[i]}")"
+	full "$i"
 }
 settle() { udevadm trigger --settle "/dev/$1" 2>/dev/null || udevadm settle -t 5 || true; } # so that Files hears about it
 
@@ -204,7 +221,7 @@ begin() { # mark
 }
 number() { [[ $1 =~ ^[0-9]{1,16}$ ]] || fail "That is not a size"; }
 make() {
-	local want=$2 size=$3 name i c= a b n letter uuid part top=/run/glos/new-volume was who=${PKEXEC_UID:-0}
+	local want=$2 size=$3 name i c= a b n letter uuid part on top=/run/glos/new-volume was who=${PKEXEC_UID:-0}
 	number "$size"
 	name=$(clean "$4"); [[ -n $name ]] || name=Volume
 	begin "$1"; ready
@@ -242,6 +259,7 @@ make() {
 	part+=$n
 	undo() {
 		umount "$top" 2>/dev/null
+		[[ ! -e /dev/mapper/glos-$letter ]] || cryptsetup close "glos-$letter"
 		if parts | grep -i "uuid=$uuid" >/dev/null; then sfdisk -q --no-reread --no-tell-kernel --lock=yes --delete "/dev/$disk" "$n"; partx -d --nr "$n" "/dev/$disk" 2>/dev/null; fi
 		[[ -z $was ]] || larger "$c" "$was"
 		fail "The volume could not be made. Everything is as it was."
@@ -249,8 +267,10 @@ make() {
 	write "$n" "$a" "$b" "$uuid" ", type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=$uuid, name=\"GlOS-$letter\"" || undo
 	settle "${part#/dev/}"
 	[[ -b $part && $(lsblk -dnro PARTUUID "$part") == "$uuid" && -z $(lsblk -dnro MOUNTPOINTS "$part") ]] || undo
-	mkfs.btrfs -qf -L "$name" "$part" || undo
-	{ mkdir -p "$top" && mount "$part" "$top" && btrfs -q subvolume create "$top/@files"; } || undo
+	on=$part
+	if [[ $root == /dev/mapper/* ]]; then /usr/lib/glos/glos-lock volume "$part" "$letter" "$name" || undo; on=/dev/mapper/glos-$letter; fi
+	mkfs.btrfs -qf -L "$name" "$on" || undo
+	{ mkdir -p "$top" && mount "$on" "$top" && btrfs -q subvolume create "$top/@files"; } || undo
 	# Everyone at this computer may put things there, and only take away their own.
 	{ chown "$who:$(id -g "$who")" "$top/@files" && chmod 1777 "$top/@files" && umount "$top"; } || undo
 	settle "${part#/dev/}"
@@ -287,7 +307,24 @@ name() {
 	[[ $letter == [D-Z] ]] && i=$(which_one "$letter") && here "$letter" || fail "That volume is not there any more"
 	[[ -n $name ]] || fail "A volume needs a name"
 	btrfs filesystem label "/mnt/$letter" "$name" || fail "The name could not be changed"
+	! locked "$i" || cryptsetup config --label "$name" "/dev/${node[i]}" || true
 	btrfs filesystem sync "/mnt/$letter"
+	settle "${node[i]}"
+	say "done $letter"
+}
+unlock() {
+	local letter=$2 i word
+	IFS= read -r word || true
+	begin "$1"
+	[[ $letter == [D-Z] ]] && i=$(which_one "$letter") && locked "$i" || fail "That volume is not there any more"
+	if [[ ! -e ${dev[i]} ]]; then
+		printf %s "$word" | cryptsetup open --token-type none --key-file - "/dev/${node[i]}" "${dev[i]##*/}" || fail "That is not the right password"
+		# From now on it opens by itself. A GlOS without a lock keeps no key for it: anybody could read that.
+		if /usr/lib/glos/glos-lock on; then printf %s "$word" | /usr/lib/glos/glos-lock adopt "/dev/${node[i]}" || true; fi
+	fi
+	bring "$letter" || fail "This volume could not be opened"
+	fill "$i" || true
+	bring_apps || true
 	settle "${node[i]}"
 	say "done $letter"
 }
@@ -304,6 +341,7 @@ remove() {
 	say "doing remove"
 	if here "$letter"; then umount "/mnt/$letter" || fail "Something on it is still open. Close it and try again."; fi
 	[[ -z $(lsblk -dnro MOUNTPOINTS "/dev/${node[i]}") ]] || { bring "$letter"; fail "Something on it is still open. Close it and try again."; }
+	if locked "$i" && [[ -e ${dev[i]} ]]; then cryptsetup close "${dev[i]##*/}" || { bring "$letter"; fail "Something on it is still open. Close it and try again."; }; fi
 	before=$(others "${id[i]}")
 	parts | grep -E "^/dev/${node[i]} .*uuid=${id[i]},.*name=\"GlOS-$letter\"" -i >/dev/null || { bring "$letter"; fail "The disk has changed since. Look again."; }
 	sfdisk -q --no-reread --no-tell-kernel --lock=yes --delete "/dev/$disk" "${num[i]}" || { bring "$letter"; fail "It could not be removed. Nothing was changed."; }
@@ -338,8 +376,8 @@ apps() {
 	systemctl stop flatpak-system-helper.service 2>/dev/null || true
 	mkdir -p $src $dst /var/lib/glos
 	touch "$flag"
-	mount -o subvolid=5 "/dev/${node[j]}" $src
-	mount -o subvolid=5,compress=zstd:3 "/dev/${node[i]}" $dst
+	mount -o subvolid=5 "${dev[j]}" $src
+	mount -o subvolid=5,compress=zstd:3 "${dev[i]}" $dst
 	leave() {
 		code=$1
 		if mountpoint -q "$store"; then mount -o remount,rw,bind "$store"; else mount "$store"; bring_apps; fi
@@ -377,7 +415,7 @@ apps() {
 	mount "$store"
 	for j in "${!kind[@]}"; do # no other set may come back at the next start
 		[[ ${kind[j]} == [D-Z] && ${kind[j]} != "$letter" ]] || continue
-		mkdir -p /run/glos/apps-old && mount -o subvolid=5 "/dev/${node[j]}" /run/glos/apps-old || continue
+		mkdir -p /run/glos/apps-old && mount -o subvolid=5 "${dev[j]}" /run/glos/apps-old || continue
 		[[ ! -d /run/glos/apps-old/@apps ]] || btrfs -q subvolume delete /run/glos/apps-old/@apps
 		umount /run/glos/apps-old; rmdir /run/glos/apps-old
 	done
@@ -437,13 +475,13 @@ what=${1:-}
 case $what in
 make) (($# == 5)) || fail "What should be made?" ;;
 size | name) (($# == 4)) || fail "Which volume?" ;;
-remove) (($# == 3)) || fail "Which volume?" ;;
+remove | unlock) (($# == 3)) || fail "Which volume?" ;;
 apps) (($# == 2)) || fail "Where to?" ;;
 esac
 case $what in
 list | open) $what ;;
 steam) HOME=${HOME:-/nowhere} steam "${2:-}" ;;
-make | size | name | remove | apps)
+make | size | name | remove | unlock | apps)
 	# The computer neither sleeps nor turns off while the disk is changed.
 	awake=(systemd-inhibit --what=shutdown:sleep:idle:handle-lid-switch --who=GlOS --why="Changing the disk")
 	if [[ -z ${GLOS_AWAKE:-} ]] && "${awake[@]}" true </dev/null 2>/dev/null; then GLOS_AWAKE=1 exec "${awake[@]}" "$0" "$@"; fi

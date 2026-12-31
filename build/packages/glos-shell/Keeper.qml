@@ -15,7 +15,9 @@ Scope {
         function onWarmChanged() { tintPace.restart() }
         function onSoftChanged() { if (!tintPace.running) tintPace.start() }
         function onTiledChanged() { Desk.tell(`glos_tile(${Machine.tiled})`) }
-        function onChargeChanged() { keeper.lowBattery() }
+        function onChargeChanged() { charge.restart() }
+        function onChargingChanged() { charge.restart() }
+        function onHasBatteryChanged() { charge.restart() }
     }
     Timer {
         id: tintPace
@@ -44,26 +46,32 @@ Scope {
     onSelfChanged: selfPace.restart()
     Timer { id: selfPace; running: true; interval: 1500; onTriggered: { Quickshell.execDetached(keeper.self); Fingers.look(); } }
 
-    // ---- Battery
+    // ---- Battery: a word at 15%. At 5%, and just before the computer sleeps, it also shows over a full screen and stays until the charger is in.
     property int warned: 100
+    property var plea: null // the message about it
+    Timer { id: charge; running: true; interval: 500; onTriggered: keeper.lowBattery() } // at the start, the charge is known before the charger is
     function lowBattery(): void {
-        if (!Machine.hasBattery || Machine.charging) { warned = 100; return; }
-        for (const level of [5, 15])
-            if (Machine.charge <= level && warned > level) {
-                warned = level;
-                Notices.tell("Battery is low: " + Machine.charge + "%", "Plug in the charger soon.", "", "bat");
-                break;
-            }
+        const plugged = !Machine.hasBattery || Machine.charging;
+        const level = plugged ? 100 : [3, 5, 15].find(l => Machine.charge <= l && (l > 3 || Machine.charge > 0)) ?? 100;
+        if (plugged) warned = 100;
+        else if (level >= warned) return;
+        if (plea) { Notices.drop(plea); plea = null; }
+        if (level === 100) return;
+        warned = level;
+        plea = level === 3 ? { title: "The battery is empty", text: "The computer sleeps in a moment. Plug in the charger." } : { title: "Battery is low: " + Machine.charge + "%", text: level === 5 ? "Plug in the charger now." : "Plug in the charger soon." };
+        Object.assign(plea, { icon: "", glyph: "bat", actions: [], urgent: level < 15, stay: 6000 });
+        Notices.add(plea);
     }
 
     // ---- A new screen size that nobody said yes to, with Settings gone or the computer switched off, goes back.
-    readonly property string tried: Settings.all.screenTry || "" // size, mode, and until when
+    readonly property string tried: Settings.all.screenTry || "" // until when, and what was chosen before
     Timer {
         interval: 1000; repeat: true; running: keeper.tried !== ""
         onTriggered: {
-            const [size, mode, by] = keeper.tried.split("|");
+            const [by, main, way, screens] = keeper.tried.split("~");
             if (Date.now() / 1000 < Number(by)) return;
-            Settings.set("screenTry", ""); Settings.set("screenSize", Number(size) || 1); Settings.set("screenMode", mode ?? "");
+            Settings.set("screenTry", "");
+            if (screens !== undefined) { Settings.set("mainScreen", main); Settings.set("screenWay", way); Settings.set("screens", screens); }
         }
     }
 
@@ -101,13 +109,55 @@ Scope {
     }
 
     // ---- Mouse, keyboard and screen
-    readonly property string hands: [Settings.all.pointerSpeed ?? 50, Settings.all.tapClick ?? true, Settings.all.naturalScroll ?? false, `"${(Settings.all.keyboard ?? "").replace(/[^\w:-]/g, "")}"`].join(", ")
+    readonly property string hands: [Settings.all.pointerSpeed ?? 50, Settings.all.tapClick ?? true, Settings.all.naturalScroll ?? false, `"${(Settings.all.keyboard ? Boards.now : "").replace(/[^\w:-]/g, "")}"`].join(", ")
     onHandsChanged: Desk.tell(`glos_hands(${hands})`)
-    readonly property string screen: `"${(Settings.all.screenMode ?? "").replace(/[^\dx@.]/g, "")}", ${Number(Settings.all.screenSize ?? 1) || 1}`
+    readonly property string screen: ["mainScreen", "screenWay", "screens", "screenMode"].map(k => `"${(Settings.all[k] ?? "").replace(/[^\w .|;@-]/g, "")}"`).join(", ") + `, ${Number(Settings.all.screenSize ?? 1) || 1}`
     onScreenChanged: Desk.tell(`glos_screen(${screen})`)
+
+    readonly property string ease: [Settings.all.stickyKeys ?? false, `"${(Settings.all.heldKeys ?? "").replace(/\W/g, "")}"`, Settings.all.lessMotion ?? false, `"${(Settings.all.colours ?? "").replace(/\W/g, "")}"`, Number(Settings.all.pointerSize ?? 24) || 24].join(", ")
+    onEaseChanged: Desk.tell(`glos_ease_of_use(${ease})`)
+    readonly property string hdr: String(Settings.all.hdr ?? "").replace(/[^\w;-]/g, "")
+    onHdrChanged: Desk.tell(`glos_hdr("${hdr}")`)
+    readonly property int pointer: Settings.all.pointerSize ?? 24
+    Component.onCompleted: if (pointer !== 24) Desk.tell(`glos_ease_of_use(${ease})`)
+    onPointerChanged: Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", String(pointer)])
+    Connections {
+        target: Phones
+        function onCame(path, from) {
+            if (!path.startsWith("/")) return; // a link opens by itself
+            const show = () => { Desk.close(); Quickshell.execDetached(["glos-files", "--show", path]); };
+            Notices.add({ title: path.split("/").pop(), text: "From " + from + ".", icon: "files", stay: 8000, go: show, actions: [{ text: "Show", invoke: show }] });
+        }
+    }
+    // The link with phones, for as long as it is switched on. One that was started by something else ends first.
+    Process { running: Phones.on; command: ["sh", "-c", "pkill -u \"$(id -u)\" -x kdeconnectd; exec kdeconnectd"] }
+    // The screen reader, for as long as it is wanted.
+    Process { id: reader; running: Settings.all.reads ?? false; command: ["/usr/lib/glos/glos-aloud", "reader"] }
+
+    // The first screen of a computer keeps the taskbar when more are plugged in later.
+    Timer { interval: 4000; running: !Settings.all.mainScreen && Screens.all.length === 1 && Screens.home.name !== "FALLBACK"; onTriggered: Settings.set("mainScreen", Screens.home.name) }
 
     // ---- Which side of the screen is up. Fold turns the picture by itself; it only has to be there.
     readonly property int way: Fold.way
+
+    // ---- The second copy of the person's files, once a day when its drive is there. glos-backup knows whether it is time.
+    Timer { id: copying; interval: 60000; repeat: true; running: Backup.drive !== ""; onTriggered: { interval = 1800000; if (!Machine.hasBattery || Machine.charging || Machine.charge > 25) Quickshell.execDetached(["/usr/lib/glos/glos-backup", "run"]); } }
+    function plugged(): void { if (Backup.drive !== "") { copying.interval = 5000; copying.restart(); } }
+    property bool reminded: false
+    Connections {
+        target: Backup
+        function onStateChanged() {
+            const go = () => Apps.settings("Backup"), note = (title, text, urgent) => Notices.add({ title: title, text: text, picture: "icons/set-shield.png", actions: [{ text: "Open", invoke: go }], urgent: urgent, stay: 10000, go: go });
+            if (Backup.state === "full") note("The backup drive is full", "It needs " + Backup.words + " GB more.", true);
+            else if (Backup.state === "failed") note("The backup did not finish", Backup.words, true);
+            else if (Backup.state === "stopped" && !Backup.at) note("The backup stopped", "The drive was taken out. It goes on when the drive is back.", false);
+        }
+        function onLastChanged() {
+            if (keeper.reminded || !Backup.last || Date.now() / 1000 - Backup.last < 14 * 86400) return;
+            keeper.reminded = true;
+            Notices.add({ title: "No backup for " + Math.floor((Date.now() / 1000 - Backup.last) / 86400) + " days", text: "Plug in \u201c" + Backup.name + "\u201d.", picture: "icons/set-shield.png", actions: [], urgent: false, stay: 10000, go: () => Apps.settings("Backup") });
+        }
+    }
 
     // ---- Updates: one look a day.
     Timer {
@@ -134,6 +184,18 @@ Scope {
         }
         function onGuarded(restart) {
             Notices.add({ title: "Security update installed", text: restart ? "Restart when it suits you, to use it." : "", picture: "icons/set-shield.png", actions: restart ? [{ text: "Restart", invoke: () => Copies.startAgain() }] : [], urgent: restart, stay: 10000, go: () => Apps.settings("Updates") });
+        }
+    }
+    Timer { interval: 2000; running: true; onTriggered: Quickshell.execDetached(["/usr/lib/glos/glos-starts", "run"]) } // what opens by itself, once in a session. The tray is there by now.
+    Process { id: installed; property bool yes: false; running: !Settings.all.offeredApps; command: ["test", "!", "-d", "/run/glos-live"]; onExited: code => yes = code === 0 } // not while trying GlOS from a stick
+    // Once for each person, a while after they first signed in and when there is internet: which apps would they like?
+    Timer {
+        interval: 25000; repeat: true
+        running: !Settings.all.offeredApps && !Desk.locked && installed.yes
+        onTriggered: {
+            if (!Machine.online || Desk.open || Notices.quiet) return;
+            Settings.set("offeredApps", true);
+            Notices.add({ title: "Choose your apps", text: "Office, music, chat and more.", icon: "store", stay: 15000, go: () => Apps.settings("Picks"), actions: [{ text: "Choose", invoke: () => Apps.settings("Picks") }] });
         }
     }
     readonly property bool trying: Copies.now > 0 && !Copies.restart // named here so the list is there in time

@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Services.Mpris
 import Quickshell.Wayland
 import Quickshell.Widgets
 
@@ -34,7 +33,8 @@ Scope {
         default property alias contents: inner.data
 
         property bool aside: false // something else stands in its place
-        visible: now !== null && !aside
+        visible: Desk.there && now !== null && !aside
+        screen: Desk.home
         color: "transparent"
         anchors { left: now?.left ?? false; right: !(now?.left ?? false); top: true }
         margins { left: now?.left ? Math.round(Shelf.wide - fromRight - now.width) : 0; right: now?.left ? 0 : Math.round(fromRight); top: Math.round(fromTop) }
@@ -95,8 +95,8 @@ Scope {
         font { family: "Inter Variable"; pointSize: size * 0.75; weight: Font.Medium }
     }
 
-    SystemClock { id: clock; precision: SystemClock.Seconds; enabled: face.backingWindowVisible }
-    SystemClock { id: today; precision: SystemClock.Hours }
+    SystemClock { id: clock; precision: SystemClock.Seconds; enabled: When.ticking && face.backingWindowVisible }
+    SystemClock { id: today; enabled: When.ticking; precision: SystemClock.Hours }
 
     Gadget {
         id: face
@@ -142,9 +142,9 @@ Scope {
         id: digital
         name: "digital"
         bare: true
-        SystemClock { id: time; precision: SystemClock.Minutes }
+        SystemClock { id: time; enabled: When.ticking; precision: SystemClock.Minutes }
         DigitGlass {
-            hours: time.hours; minutes: time.minutes
+            hours: When.twelve ? time.hours % 12 || 12 : time.hours; minutes: time.minutes
             picture: Settings.all.wallpaper ? Settings.file(Settings.all.wallpaper) : digital.visible ? Qt.resolvedUrl(Look.night ? "night.jpg" : "day.jpg") : ""
             screen: Qt.size(Shelf.wide, Shelf.high)
             zoom: digital.scaled
@@ -317,7 +317,7 @@ Scope {
         id: music
         name: "music"
         buttons: player ? Qt.rect(266, 24, 44, 44) : Qt.rect(0, 0, 0, 0)
-        readonly property var player: Mpris.players.values.find(p => p.isPlaying) ?? Mpris.players.values[0] ?? null
+        readonly property var player: Music.player
         readonly property string cover: player?.trackArtUrl ?? ""
 
         ClippingRectangle {

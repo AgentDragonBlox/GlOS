@@ -283,7 +283,7 @@ QString Folder::peek(const QString &path) const {
     return text.count(QChar::ReplacementCharacter) > 2 + text.size() / 100 ? QString() : text;
 }
 QString Folder::whole(const QString &said) {
-    if (said.isEmpty() || said == u"trash:" || said == u"computer:") return said;
+    if (said.isEmpty() || said == u"trash:" || said == u"computer:" || said == u"network:") return said;
     if (said.startsWith(u"trash:"_s)) return u"trash:"_s;
     return QDir::cleanPath(QDir::current().absoluteFilePath(said.startsWith(u"file:"_s) ? QUrl(said).toLocalFile() : said));
 }
@@ -305,11 +305,11 @@ void Computer::look() {
                 QStringList places;
                 for (const auto &m : o["mountpoints"_L1].toArray()) if (!m.isNull()) places << m.toString();
                 const QString fs = o["fstype"_L1].toString();
-                const bool main = places.contains(u"/"_s);
                 // A locked drive (BitLocker, or the lock of Linux) leads to what is in it, once it is open. Both are one drive for people.
                 const bool lock = fs == "BitLocker"_L1 || fs == "crypto_LUKS"_L1;
                 const auto within = lock ? o["children"_L1].toArray().first().toObject() : QJsonObject();
                 if (lock) for (const auto &m : within["mountpoints"_L1].toArray()) if (!m.isNull()) places << m.toString();
+                const bool main = places.contains(u"/"_s);
                 // What belongs to Windows, another Linux or somebody else, inside the computer. Not their parts for starting and repairing, and none of ours.
                 static const QSet<QString> known{u"ntfs"_s, u"exfat"_s, u"vfat"_s, u"BitLocker"_s, u"crypto_LUKS"_s, u"ext2"_s, u"ext3"_s, u"ext4"_s, u"btrfs"_s, u"xfs"_s, u"f2fs"_s};
                 static const QSet<QString> hidden{u"c12a7328-f81f-11d2-ba4b-00a0c93ec93b"_s, u"de94bba4-06d1-4d40-a16a-bfd50179d6ac"_s, u"e3c9e316-0b5c-4db8-817d-f92df00215ae"_s, u"bc13c2ff-59e6-4262-a352-b275fd6f7172"_s, u"0x27"_s, u"0xef"_s};
@@ -352,7 +352,7 @@ void Computer::measure() {
     connect(p, &QProcess::errorOccurred, p, [p](QProcess::ProcessError e) { if (e == QProcess::FailedToStart) p->deleteLater(); });
     p->start(Volumes, {u"list"_s});
 }
-void Computer::change(const QStringList &what) {
+void Computer::change(const QStringList &what, const QString &word) {
     if (!m_changing.isEmpty()) return;
     // It goes on by itself when this window is closed, so it does not belong to us.
     auto *p = new QProcess;
@@ -377,6 +377,8 @@ void Computer::change(const QStringList &what) {
     connect(p, &QProcess::finished, p, &QObject::deleteLater);
     connect(p, &QProcess::errorOccurred, this, [end, p](QProcess::ProcessError e) { if (e == QProcess::FailedToStart) { end(1); p->deleteLater(); } });
     p->start(u"pkexec"_s, QStringList{u"--disable-internal-agent"_s, u"/usr/lib/glos/glos-admin"_s, u"volumes"_s} + what);
+    if (!word.isEmpty()) p->write(word.toUtf8() + '\n');
+    p->closeWriteChannel();
 }
 void Computer::connectDisk(const QString &device, const QString &word) {
     auto *p = new QProcess(this);

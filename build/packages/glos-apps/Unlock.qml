@@ -7,6 +7,7 @@ FocusScope {
     id: sheet
     property bool open: false
     property string device
+    property string letter // a volume of ours, from a GlOS that was here before
     property string name
     property bool wrong: false
     property bool busy: false
@@ -14,12 +15,18 @@ FocusScope {
     property var was: null
     function ask(device: string, name: string, wrong: bool): void {
         if (!open) was = Window.activeFocusItem;
-        sheet.device = device; sheet.name = name; sheet.wrong = wrong; busy = false; open = true;
+        sheet.device = device; sheet.name = name; sheet.letter = ""; sheet.wrong = wrong; busy = false; open = true;
         word.text = ""; word.input.forceActiveFocus();
         asked();
     }
+    function askVolume(letter: string, name: string): void { ask("", name, false); sheet.letter = letter }
+    Connections {
+        target: Computer
+        enabled: sheet.open && sheet.letter !== ""
+        function onChanged(letter, problem) { if (letter) sheet.close(); else { sheet.busy = false; sheet.wrong = problem !== ""; word.input.forceActiveFocus(); } }
+    }
     function close(): void { open = false; word.text = ""; was?.forceActiveFocus() }
-    function go(): void { if (busy || !word.text) return; busy = true; wrong = false; Computer.connectDisk(device, word.text) }
+    function go(): void { if (busy || !word.text) return; busy = true; wrong = false; if (letter) Computer.change(["unlock", Computer.layout.mark, letter], word.text); else Computer.connectDisk(device, word.text) }
 
     anchors.fill: parent
     visible: open

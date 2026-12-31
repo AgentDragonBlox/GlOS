@@ -44,3 +44,5 @@ end
 all()
 -- A touchscreen may wake up later than the desktop.
 for _, ms in ipairs({ 3000, 10000, 30000 }) do hl.timer(function() local t, s = touch, tells; look(); if t ~= touch or s ~= tells then all() end end, { timeout = ms, type = "oneshot" }) end
+
+for on, closed in pairs({ on = true, off = false }) do hl.bind("switch:" .. on .. ":Lid Switch", function() glos_lid(closed) end, { locked = true }) end

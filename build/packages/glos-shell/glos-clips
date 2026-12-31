@@ -1,0 +1,60 @@
+#!/bin/bash
+# What was copied lately, for Windows + V. It lies in memory only and is gone after signing out, except what somebody pinned.
+#   watch          tells the desktop, as one line of JSON each, what is copied from now on
+#   take           (run by watch) keeps what was just copied
+#   list           what is kept already, oldest first, pinned ones too
+#   use ID         copies it again
+#   pin ID, unpin ID, drop ID, empty
+export PATH=/usr/bin LC_ALL=C.UTF-8
+umask 077
+now=${XDG_RUNTIME_DIR:?}/glos-clips
+pinned=${XDG_DATA_HOME:-$HOME/.local/share}/glos/clips
+mkdir -p "$now" "$pinned"
+where() { local d; for d in "$pinned" "$now"; do for f in "$d/$1".{txt,png}; do [[ -f $f ]] && { echo "$f"; return; }; done; done; return 1; }
+line() { # FILE: { id, kind, pinned, at, path, text }
+	python3 -c '
+import json, os, sys
+for path in sys.argv[2:]:
+    name, kind = os.path.basename(path).rsplit(".", 1)
+    entry = {"id": name, "kind": kind, "pinned": path.startswith(sys.argv[1]), "at": int(os.stat(path).st_mtime), "path": path}
+    if kind == "txt":
+        with open(path, "rb") as f:
+            entry["text"] = f.read(1200).decode("utf8", "ignore").strip()[:400]
+    print(json.dumps(entry), flush=True)' "$pinned" "$@"
+}
+[[ -z ${2:-} || $2 =~ ^[0-9a-f]{16}$ ]] || exit 2
+case ${1:-} in
+watch) exec wl-paste --watch "$0" take ;;
+take)
+	cat >/dev/null
+	[[ ${CLIPBOARD_STATE:-data} == data ]] || exit 0 # a password, or nothing any more
+	kinds=$(wl-paste --list-types 2>/dev/null)
+	! grep -qiE 'passwordManagerHint|x-glos-quiet' <<<"$kinds" || exit 0
+	new=$now/new.$$
+	if grep -qE '^(text/plain|UTF8_STRING|STRING|TEXT)' <<<"$kinds"; then
+		wl-paste --no-newline --type text 2>/dev/null | head -c 1000000 >"$new"; kind=txt
+		grep -q '[^[:space:]]' "$new" || { rm -f "$new"; exit 0; }
+	elif grep -qx 'image/png' <<<"$kinds"; then
+		wl-paste --type image/png 2>/dev/null | head -c 30000000 >"$new"; kind=png
+	else exit 0; fi
+	[[ -s $new ]] || { rm -f "$new"; exit 0; }
+	id=$(sha256sum <"$new" | cut -c1-16)
+	if [[ -f $pinned/$id.$kind ]]; then rm -f "$new"; touch "$pinned/$id.$kind"; line "$pinned/$id.$kind"; exit 0; fi
+	mv "$new" "$now/$id.$kind"
+	line "$now/$id.$kind"
+	ls -t "$now" | tail -n +41 | while read -r old; do rm -f "${now:?}/$old"; done
+	;;
+list)
+	mapfile -t all < <(find "$pinned" "$now" -maxdepth 1 -type f \( -name '*.txt' -o -name '*.png' \) -printf '%T@ %p\n' | sort -n | cut -d' ' -f2-)
+	((${#all[@]} == 0)) || line "${all[@]}"
+	;;
+use)
+	file=$(where "$2") || exit 1
+	if [[ $file == *.png ]]; then wl-copy --type image/png <"$file"; else wl-copy --type 'text/plain;charset=utf-8' <"$file"; fi
+	;;
+pin) file=$(where "$2") && mv "$file" "$pinned/" ;;
+unpin) file=$(where "$2") && mv "$file" "$now/" ;;
+drop) file=$(where "$2") && rm -f "$file" ;;
+empty) rm -f "$now"/*.txt "$now"/*.png ;;
+*) exit 2 ;;
+esac

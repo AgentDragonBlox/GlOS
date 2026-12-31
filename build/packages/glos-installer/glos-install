@@ -3,7 +3,8 @@
 #   disks    the disks GlOS could go on, as JSON. Never the stick itself, and nothing that is plugged in from outside.
 #   zones    time zones: name, country, the time there now, the code of the country, and where on earth it is
 #   check    reads the system on the stick once, to be sure it is whole. Says how far it is, then "whole" or "damaged".
-#   go       installs. The answers come in by stdin, one a line: name, tab, value. Says "at N", "doing WORDS", "note WORDS", "done".
+#   go       installs. The answers come in by stdin, one a line: name, tab, value. Says "at N", "doing WORDS", "note WORDS", "done",
+#            and with a locked disk "key NUMBERS", the recovery key.
 #            way "whole" erases the disk. Way "free" uses the largest free piece of it and touches nothing else, so Windows stays.
 #            Way "again" puts a new GlOS in the two parts of an old one, and touches nothing else either.
 #   restart
@@ -104,6 +105,8 @@ check() {
 tidy() { # leaves nothing of ours in use
 	mountpoint -q $new/mnt && umount $new/mnt || true
 	if mountpoint -q $new; then sync; umount -R $new 2>/dev/null || umount -Rl $new || true; fi
+	[[ ! -e /dev/mapper/glos ]] || cryptsetup close glos || cryptsetup close --deferred glos || true
+	rm -f /run/glos-lock.key
 }
 inside() { arch-chroot $new "$@" </dev/null; }
 
@@ -152,7 +155,7 @@ unmake() { # takes our two parts out again, and only ours
 }
 
 go() {
-	local key value way part_boot part_system dir
+	local key value way part_boot part_system on dir
 	# Not local: when something fails, bash has thrown the local ones away before the trap below cleans up with these.
 	name= n_boot= n_system= id_boot= id_system= made=no erased=no
 	declare -A a=()
@@ -171,6 +174,8 @@ go() {
 	[[ -n ${a[name]:-} && ${#a[name]} -le 60 && ${a[name]} != *[:,=]* ]] || fail "That name cannot be used"
 	[[ ${a[host]:-} =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "That name for the computer cannot be used"
 	[[ ${#a[password]} -ge 4 ]] || fail "That password is too short"
+	[[ ${a[lock]:-no} =~ ^(yes|no)$ ]] || fail "Should the disk be locked?"
+	[[ ${a[lock]:-no} == no || ${#a[password]} -ge 8 ]] || fail "A locked disk needs a password of at least 8 characters"
 	[[ ${a[zone]:-} =~ ^[A-Za-z0-9_+/-]+$ && -f /usr/share/zoneinfo/${a[zone]} ]] || fail "That time zone is not known"
 	[[ ${a[keyboard]:-} =~ ^[a-z_]+(:[A-Za-z0-9_-]+)?$ ]] || fail "That keyboard is not known"
 	[[ ${a[glass]:-} =~ ^(clear|blue|black)$ && ${a[night]:-} =~ ^(true|false)$ && ${a[sun]:-} =~ ^(true|false)$ ]] || fail "That look is not known"
@@ -196,15 +201,24 @@ go() {
 	[[ -b $part_boot && $(known "$part_boot") == "$id_boot" && -b $part_system && $(known "$part_system") == "$id_system" ]]
 	wipefs -af "$part_boot" "$part_system"
 	mkfs.fat -F32 -n GLOS_START "$part_boot"
-	mkfs.btrfs -qf -L GlOS "$part_system"
+	on=$part_system
+	if [[ ${a[lock]:-no} == yes ]]; then
+		# The recovery key goes to the window only, never into the log.
+		value=$(printf %s "${a[password]}" | GLOS_LOCK_KEY=/run/glos-lock.key /usr/lib/glos/glos-lock make "$part_system" "${a[login]}")
+		on=/dev/mapper/glos
+		[[ -b $on && $value =~ ^[0-9\ ]{35}$ ]]
+		echo "key $value" >&3
+		value=
+	fi
+	mkfs.btrfs -qf -L GlOS "$on"
 	udevadm settle
 	mkdir -p $new
-	mount "$part_system" $new
+	mount "$on" $new
 	btrfs -q subvolume create $new/@
 	btrfs -q subvolume create $new/@home
 	umount $new
-	mount -o subvol=@,compress=zstd,noatime "$part_system" $new
-	mount --mkdir -o subvol=@home,compress=zstd,noatime "$part_system" $new/home
+	mount -o subvol=@,compress=zstd,noatime "$on" $new
+	mount --mkdir -o subvol=@home,compress=zstd,noatime "$on" $new/home
 	mount --mkdir -o umask=0077 "$part_boot" $new/boot
 	say "at 3"
 
@@ -217,6 +231,15 @@ go() {
 		install -Dm600 "$dir/vmlinuz" "$new/boot/vmlinuz-$(<"$dir/pkgbase")"
 	done
 	genfstab -U $new >>$new/etc/fstab
+	if [[ ${a[lock]:-no} == yes ]]; then
+		install -Dm400 /run/glos-lock.key $new/var/lib/glos/lock.key
+		# As often as it takes, and for as long as it takes.
+		printf 'glos\tUUID=%s\tnone\tluks,x-initrd.attach,discard,no-read-workqueue,no-write-workqueue,tries=0,timeout=0\n' "$(cryptsetup luksUUID "$part_system")" >>$new/etc/crypttab
+		# The volumes that this password opens belong to this GlOS from now on. Files asks for the password of the others.
+		while read -r key value dir; do
+			[[ $key != crypto_LUKS || ! $value =~ ^GlOS-[D-Z]$ ]] || printf %s "${a[password]}" | GLOS_LOCK_KEY=/run/glos-lock.key /usr/lib/glos/glos-lock adopt "$dir" || true
+		done < <(lsblk -nrpo FSTYPE,PARTLABEL,NAME "/dev/$name")
+	fi
 	say "at 66"
 
 	say "doing you"
@@ -242,6 +265,7 @@ go() {
 	# So that the very first sign-in screen shows the picture and the glass that were chosen.
 	value=; [[ -z ${a[face]} ]] || value=/usr/share/glos/shell/icons/face-${a[face]}.png
 	inside bash -c 'systemd-tmpfiles --create glos-shell.conf 2>/dev/null; exec runuser -u "$1" -- /usr/lib/glos/glos-people show "${@:2}"' - "${a[login]}" "${a[glass]}" "${a[night]}" "${a[keyboard]}" "$value" "" || true
+	if [[ ${a[lock]:-no} == yes ]]; then inside /usr/lib/glos/glos-lock keys; fi # so that the password can be typed at the start
 	inside bash -c 'pacman-key --init && pacman-key --populate archlinux glos; ok=$?; gpgconf --homedir /etc/pacman.d/gnupg --kill all; exit $ok'
 	if any_windows; then
 		# Windows keeps the computer's clock on local time. Both would set it wrong for the other.

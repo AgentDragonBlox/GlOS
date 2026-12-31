@@ -1,0 +1,12 @@
+[Unit]
+Description=The password of the disk also opens the volumes
+ConditionPathExists=/var/lib/glos/lock.key
+After=glos-lock.service glos-volumes.service
+
+[Service]
+KeyringMode=shared
+Nice=10
+ExecStart=-/usr/lib/glos/glos-lock match
+
+[Install]
+WantedBy=multi-user.target

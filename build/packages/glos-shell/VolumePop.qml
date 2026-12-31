@@ -14,10 +14,11 @@ Scope {
         function onMutedChanged() { pop.rise() }
     }
     Timer { interval: 3000; running: true; onTriggered: pop.ready = true }
-    function rise(): void { if (ready && Desk.open !== "control") { Desk.level = true; leave.restart(); } }
+    function rise(): void { if (ready && Desk.open !== "control") { if (!Desk.level) level.screen = Desk.near(); Desk.level = true; leave.restart(); } }
     Timer { id: leave; interval: 1400; onTriggered: Desk.level = false }
 
     PanelWindow {
+        id: level
         visible: Desk.level
         color: "transparent"
         anchors { right: true; bottom: true }

@@ -1,5 +1,6 @@
 import GlOS
 import QtQuick
+import Quickshell.Io
 
 SetPage {
     id: page
@@ -11,7 +12,7 @@ SetPage {
         const at = Settings.all.checkedAt;
         if (!at) return "Not looked yet";
         const d = new Date(at), today = new Date().toDateString() === d.toDateString();
-        return "Looked " + (today ? "today at " : Qt.formatDate(d, "d MMMM") + " at ") + Qt.formatTime(d, "HH:mm");
+        return "Looked " + (today ? "today at " : Qt.formatDate(d, "d MMMM") + " at ") + When.time(d);
     }
     readonly property var chosen: Copies.all.find(c => c.n === Copies.now)
     SetBanner {
@@ -45,6 +46,35 @@ SetPage {
         title: "Ready to install"
         visible: Updates.ready.length > 0 && !Copies.restart && !Copies.now
         SetRow { name: Updates.ready.slice(0, 3).join(", ") + (Updates.ready.length > 3 ? " and " + (Updates.ready.length - 3) + " more" : "") }
+    }
+    SetGroup {
+        title: "Firmware"
+        SetRow {
+            name: "This computer and what is plugged in"; bad: firmware.wrong !== ""
+            help: firmware.wrong || (firmware.installed ? "Installed." + (firmware.restart ? " Restart to finish." : "") : firmware.running ? (firmware.command[1] === "look" ? "Looking\u2026" : "Installing\u2026 Leave the computer on.") : !firmware.looked ? "Updates from its maker." : firmware.all.length ? "Updates are available." : "Everything is up to date.")
+            PageButton { enabled: !firmware.running; name: "Look"; onUsed: firmware.go("look") }
+        }
+        Repeater {
+            model: firmware.all
+            SetRow { id: part; required property var modelData; name: modelData.name + ", " + modelData.next; help: modelData.words || "Now " + modelData.now + "."; PageButton { enabled: !firmware.running; blue: true; name: "Install"; onUsed: { firmware.restart = part.modelData.restart; firmware.go("install", part.modelData.id); } } }
+        }
+        Process {
+            id: firmware
+            property var all: []
+            property bool looked: false
+            property bool installed: false
+            property bool restart: false
+            property string wrong: ""
+            function go(...words): void { wrong = ""; installed = false; command = ["/usr/lib/glos/glos-firmware", ...words]; running = true; }
+            stdout: SplitParser {
+                onRead: line => {
+                    const got = JSON.parse(line);
+                    firmware.wrong = got.failed ?? "";
+                    if (got.all) { firmware.all = got.all; firmware.looked = true; }
+                    if (got.ok) { firmware.installed = true; firmware.all = firmware.all.filter(d => d.id !== firmware.command[2]); }
+                }
+            }
+        }
     }
     SetGroup {
         title: "Go back to an earlier day"

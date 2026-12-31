@@ -1,7 +1,9 @@
 #pragma once
+#include <QDBusAbstractAdaptor>
 #include <QDBusContext>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
+#include <QDBusUnixFileDescriptor>
 #include <QHash>
 #include <QObject>
 #include <QPointer>
@@ -29,6 +31,8 @@ public slots:
     uint SaveFile(const QDBusObjectPath &handle, const QString &app, const QString &parent, const QString &title, const QVariantMap &options, QVariantMap &results);
     uint SaveFiles(const QDBusObjectPath &handle, const QString &app, const QString &parent, const QString &title, const QVariantMap &options, QVariantMap &results);
 
+    void rest(bool on); // whether nobody needs it now
+
 private slots:
     void answered(const QVariant &paths, int filter);
 
@@ -39,6 +43,25 @@ private:
     QQmlApplicationEngine *m_engine;
     QList<Asked> m_open;
     QTimer m_idle;
+};
+
+// When another app wants to print, it gives its pages here, and the Print window of GlOS does the rest. An app asks twice: first how
+// the pages should be, which is answered at once, and then with the pages. The words are the portal's own again.
+class PrintDoor : public QDBusAbstractAdaptor {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.impl.portal.Print")
+public:
+    PrintDoor(Picker *picker, QQmlApplicationEngine *engine) : QDBusAbstractAdaptor(picker), m_picker(picker), m_engine(engine) {}
+public slots:
+    uint PreparePrint(const QDBusObjectPath &handle, const QString &app, const QString &parent, const QString &title, const QVariantMap &settings, const QVariantMap &page, const QVariantMap &options, QVariantMap &results);
+    uint Print(const QDBusObjectPath &handle, const QString &app, const QString &parent, const QString &title, const QDBusUnixFileDescriptor &pages, const QVariantMap &options, const QDBusMessage &call, QVariantMap &results);
+private slots:
+    void finished(bool sent);
+private:
+    struct Asked { QDBusMessage call; QString handle, file; QPointer<QWindow> window; };
+    Picker *m_picker;
+    QQmlApplicationEngine *m_engine;
+    QList<Asked> m_open;
 };
 
 // Lets the app that asked take its question back.

@@ -172,38 +172,37 @@ MenuWindow {
                 Item {
                     x: 12; y: 12
                     width: 18; height: 18
-                    Glyph { size: 18; color: "#04203a"; path: Icons.wifi; opacity: 0.25 }
-                    Glyph { size: 18; color: "#04203a"; path: [Icons.wifi1, Icons.wifi2 + Icons.wifi1, Icons.wifi][Math.max(0, Machine.bars(row.modelData) - 1)] }
+                    Glyph { size: 18; path: Icons.wifi; opacity: 0.25 }
+                    Glyph { size: 18; path: [Icons.wifi1, Icons.wifi2 + Icons.wifi1, Icons.wifi][Math.max(0, Machine.bars(row.modelData) - 1)] }
                 }
-                Ink { x: 42; width: parent.width - 42 - state.width - 22; height: 42; text: row.modelData.name }
-                Ink {
+                Words { x: 42; width: parent.width - 42 - state.width - 22; height: 42; lines: 1; elide: Text.ElideRight; text: row.modelData.name }
+                Words {
                     id: state
                     anchors { right: parent.right; rightMargin: 12 }
                     height: 42
                     size: 12.5
-                    font.weight: Font.Normal
-                    color: "#2c4d6b"
+                    weight: Font.Normal; lines: 1
                     text: wifi.wrong === row.modelData.name ? "Didn\u2019t connect" : row.modelData.connected ? "Connected" : row.modelData.stateChanging ? "Connecting\u2026" : row.modelData.known ? "Saved" : Machine.isOpen(row.modelData) ? "Open" : ""
                 }
-                Glyph { visible: state.text === ""; anchors { right: parent.right; rightMargin: 14 } y: 14; size: 14; color: "#2c4d6b"; path: Icons.lock }
+                Glyph { visible: state.text === ""; anchors { right: parent.right; rightMargin: 14 } y: 14; size: 14; path: Icons.lock }
                 Item {
                     visible: row.asked
                     x: 8; y: 44
                     width: parent.width - 16; height: 36
-                    Slab { width: parent.width - 86; height: 36; high: Qt.rgba(1, 1, 1, 0.9); dent: Qt.vector3d(1, 3, 0.32) }
+                    Slab { width: parent.width - 86; height: 36; high: Qt.rgba(1, 1, 1, 0.16); ring: Qt.vector2d(0.8, 0.30); lit: Qt.vector3d(1, 0.7, 0.5) }
                     TextInput {
                         id: password
                         x: 14; width: parent.width - 86 - 28; height: 36
                         verticalAlignment: TextInput.AlignVCenter
                         echoMode: TextInput.Password
-                        color: "#04203a"
+                        color: "white"; selectionColor: "#2f8fe0"
                         selectByMouse: true
                         clip: true
                         font { family: "Inter Variable"; pointSize: 10.5; weight: Font.Medium }
                         onVisibleChanged: { text = ""; if (visible) forceActiveFocus() }
                         onAccepted: join.used()
                         Keys.onEscapePressed: wifi.asking = ""
-                        Ink { visible: !password.text; height: parent.height; text: wifi.wrong === row.modelData.name ? "Try the password again" : "Password"; color: "#3b5c79"; font.weight: Font.Normal }
+                        Words { visible: !password.text; height: parent.height; opacity: 0.85; text: wifi.wrong === row.modelData.name ? "Try the password again" : "Password"; weight: Font.Normal }
                     }
                     BlueButton {
                         id: join
@@ -245,15 +244,14 @@ MenuWindow {
                         else { gadget.device.trusted = true; gadget.device.pair(); }
                     }
                 }
-                Glyph { x: 12; y: 12; size: 18; color: "#04203a"; path: gadget.device.icon.startsWith("audio") ? Icons.phones : Icons.blue }
-                Ink { x: 42; width: parent.width - 42 - how.width - 22; height: 42; text: gadget.device.name }
-                Ink {
+                Glyph { x: 12; y: 12; size: 18; path: gadget.device.icon.startsWith("audio") ? Icons.phones : Icons.blue }
+                Words { x: 42; width: parent.width - 42 - how.width - 22; height: 42; lines: 1; elide: Text.ElideRight; text: gadget.device.name }
+                Words {
                     id: how
                     anchors { right: parent.right; rightMargin: 12 }
                     height: 42
                     size: 12.5
-                    font.weight: Font.Normal
-                    color: "#2c4d6b"
+                    weight: Font.Normal; lines: 1
                     text: gadget.device.pairing ? "Adding\u2026" : gadget.device.connected ? (gadget.device.batteryAvailable ? Math.round(gadget.device.battery * 100) + "%" : "Connected") : gadget.device.state === BluetoothDeviceState.Connecting ? "Connecting\u2026" : gadget.device.paired ? "Saved" : "Add"
                 }
             }

@@ -8,6 +8,11 @@ Flickable {
     property string help
     default property alias contents: body.data
     signal lead(string to)
+    // Goes to one card of the page, by its name.
+    function seek(name: string): void {
+        for (const part of body.children) if (part.title === name) { slide.to = Math.max(0, Math.min(contentHeight - height, body.y + part.y - 14)); slide.restart(); part.shine?.(); }
+    }
+    NumberAnimation { id: slide; target: page; property: "contentY"; duration: 260; easing.type: Easing.OutCubic }
 
     anchors.fill: parent
     contentHeight: body.y + body.height + 20

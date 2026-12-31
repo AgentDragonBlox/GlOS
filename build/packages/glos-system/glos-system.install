@@ -1,6 +1,7 @@
-units="glos-copies.service glos-proven.path glos-volumes.service glos-clock.path glos-guard.timer"
+units="glos-wall.service glos-copies.service glos-proven.path glos-volumes.service glos-clock.path glos-guard.timer glos-lock.service glos-lock-match.service glos-keys.path avahi-daemon.service cups.socket cups.path"
 post_install() {
 	systemctl -q enable $units
+	/usr/lib/glos/glos-printer ready
 	plymouth-set-default-theme glos
 	mkinitcpio -P >/dev/null 2>&1 || echo "The boot screen could not be built in" >&2
 }

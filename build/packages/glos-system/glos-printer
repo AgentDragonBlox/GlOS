@@ -1,0 +1,68 @@
+#!/bin/bash
+# Printing. Modern printers need nothing: they are found on the network or the cable and speak one language.
+#   ready   sets the print service up the way GlOS wants it, after installing or an update
+#   usb     an older printer was plugged in: gets its driver and makes it ready. 75 means: try again later
+# What it is doing stands in /run/glos-printer/now, for the desktop: "step<TAB>name".
+export LC_ALL=C.UTF-8
+now=/run/glos-printer/now
+conf=${GLOS_CUPS:-/etc/cups}/cupsd.conf
+others=(ghostscript gutenprint foomatic-db-gutenprint-ppds foomatic-db-engine foomatic-db foomatic-db-ppds foomatic-db-nonfree foomatic-db-nonfree-ppds)
+
+say() { mkdir -p "${now%/*}"; printf '%s\t%s\n' "$1" "$2" >$now.new; chmod 644 $now.new; mv $now.new $now; }
+
+put() { # one line of the print service's settings
+	if grep -qi "^$1[[:space:]]" "$conf"; then sed -i "s/^$1[[:space:]].*/$1 $2/I" "$conf"; else sed -i "1i $1 $2" "$conf"; fi
+}
+
+ready() {
+	if [[ -f $conf ]]; then
+		put ErrorPolicy retry-job  # a printer that had no paper goes on by itself, and never stays switched off
+		put WebInterface No        # the print service can sleep, and nothing listens for a browser
+		put PreserveJobFiles No    # what was printed is not kept
+	fi
+	# Printers on the network have names that end in .local.
+	grep -q '^hosts:.*mdns' /etc/nsswitch.conf || sed -i 's/^\(hosts:[[:space:]]*\)\(mymachines \)\{0,1\}/\1\2mdns_minimal [NOTFOUND=return] /' /etc/nsswitch.conf
+}
+
+# The best driver there is now for what a printer says it is. Nothing when none fits.
+driver() { lpinfo --device-id "$1" -m 2>/dev/null | awk '$1 !~ /^(everywhere|raw|driverless:)/ && !/Generic|Local Raw/ { print $1; exit }'; }
+
+usb() {
+	local uri= id= model= name file key value later=0
+	while read -r key value; do
+		case $key in
+		Device:) uri=${value#uri = } ;;
+		make-and-model) model=${value#= } ;;
+		device-id) id=${value#= } ;;
+		location) [[ $uri == usb://* && $id ]] && { one "$uri" "$id" "$model" || later=75; }; uri= id= ;;
+		esac
+	done < <(lpinfo -l -v --include-schemes usb 2>/dev/null)
+	return $later
+}
+
+one() { # uri, what it says it is, its name
+	local uri=$1 id=$2 name=$3 file fits want where paper
+	lpstat -v 2>/dev/null | grep -qF ": $uri" && return 0
+	fits=$(driver "$id")
+	if [[ -z $fits ]]; then
+		[[ $name == HP* || $name == Hewlett* ]] && want=(hplip ghostscript) || want=("${others[@]}")
+		if ! pacman -Q "${want[@]}" &>/dev/null; then
+			say get "$name"
+			pacman -S --needed --noconfirm --noprogressbar "${want[@]}" || { say wait "$name"; return 75; }
+			fits=$(driver "$id")
+		fi
+	fi
+	[[ $fits ]] || { say none "$name"; return 0; }
+	file=$(tr -cs 'A-Za-z0-9\n' _ <<<"$name"); file=${file%_}
+	# Letter in the countries that use it, by the time zone. A4 everywhere else.
+	where=$(readlink -f /etc/localtime); where=$(awk -v z="${where#*/zoneinfo/}" '!/^#/ && $3 == z { print $1 }' /usr/share/zoneinfo/zone.tab)
+	[[ $where =~ ^(US|CA|MX|PH|CL|CO|VE|CR|GT|SV|NI|PA|PR|DO)$ ]] && paper=Letter || paper=A4
+	lpadmin -p "$file" -v "$uri" -m "$fits" -D "$name" -o PageSize=$paper -o printer-is-shared=false -o printer-error-policy=retry-job -E || { say none "$name"; return 0; }
+	say ready "$name"
+}
+
+case ${1:-} in
+ready) ready ;;
+usb) sleep 2; usb ;;
+*) echo "glos-printer ready | usb" >&2; exit 2 ;;
+esac

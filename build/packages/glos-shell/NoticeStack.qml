@@ -13,7 +13,7 @@ Scope {
 
     Variants {
         id: popups
-        model: Desk.open === "" ? Notices.showing : []
+        model: Desk.there && Desk.open === "" ? Notices.showing : []
         PanelWindow {
             id: popup
             required property var modelData
@@ -25,6 +25,7 @@ Scope {
                 return Math.round(sum / 3) * 3;
             }
             color: "transparent"
+            screen: Notices.on
             anchors { right: true; bottom: true }
             margins.bottom: 51 + Desk.rise + below + (Desk.level ? 48 : 0)
             implicitWidth: 387; implicitHeight: tall + 77
@@ -32,7 +33,7 @@ Scope {
             mask: Region { item: sheet }
             WlrLayershell.layer: WlrLayer.Top
             WlrLayershell.namespace: "glos-notice"
-            Sheet { id: sheet; x: 39; y: 38; width: 324; height: popup.tall; radius: 22 }
+            TipGlass { id: sheet; x: 39; y: 38; width: 324; height: popup.tall; radius: 22 } // clear, blue or dark, as chosen in Settings
             Notice { id: card; x: 39; y: 38; notice: popup.modelData; onClosed: Notices.drop(popup.modelData) }
             // Not while the pointer is on it: someone may still be reading.
             HoverHandler { id: over }
@@ -45,6 +46,7 @@ Scope {
         readonly property real room: stack.fit(Math.min(300, 52 + list.contentHeight + 14))
         visible: Desk.open === "control" && Notices.kept.length > 0
         color: "transparent"
+        screen: Desk.here
         anchors { right: true; bottom: true }
         margins.bottom: 51 + Desk.rise + 360 // above the Control Centre
         implicitWidth: 387; implicitHeight: room + 77
@@ -54,7 +56,7 @@ Scope {
         WlrLayershell.namespace: "glos-notice"
         Component.onCompleted: Desk.bars.push(waiting)
 
-        Sheet { id: board; x: 39; y: 38; width: 324; height: waiting.room; radius: 22 }
+        TipGlass { id: board; x: 39; y: 38; width: 324; height: waiting.room; radius: 22 }
         Item {
             x: 39; y: 38
             width: 324; height: waiting.room
@@ -78,7 +80,7 @@ Scope {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: ScriptModel { values: waiting.visible ? Notices.kept : []; objectProp: "key" }
-                    delegate: Notice { required property var modelData; width: 300; light: true; notice: modelData; onClosed: Notices.drop(modelData) }
+                    delegate: Notice { required property var modelData; width: 300; notice: modelData; onClosed: Notices.drop(modelData) }
                 }
             }
         }

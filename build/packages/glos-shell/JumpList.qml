@@ -26,6 +26,10 @@ MenuWindow {
         const last = [{ name: windows.length ? "New window" : "Open " + app.name, app: app, go: () => Apps.open(app) }];
         if (tasks.some(t => /new.*window/i.test(t.name)) && windows.length) last.pop();
         if (windows.length) last.push({ name: windows.length > 1 ? "Close all " + windows.length + " windows" : "Close window", path: Icons.cross, go: () => { const old = windows; Desk.close(); old.forEach(w => w.close()); } });
+        const near = windows.filter(w => !Windows.isAway(w)), w = near.find(w => w.activated) ?? near[0];
+        if (w && Desk.screens.length > 1) last.splice(last.length - 1, 0, { name: "Move to the other screen", path: Icons.screen, go: () => { Desk.close(); Desk.tell(`glos_across("${Windows.address(w)}")`); } });
+        const one = near.find(Spaces.shown);
+        if (one && windows.length === 1) last.splice(last.length - 1, 0, { name: "Move to a new desktop", path: Icons.desks, go: () => { Desk.close(); Spaces.go("new", one, false); } });
         last.splice(windows.length ? last.length - 1 : last.length, 0, ...Apps.pinRows(app).map(act));
         if (last.length) all.push({ title: "", rows: last });
         return all;

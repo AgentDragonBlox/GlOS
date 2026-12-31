@@ -15,4 +15,10 @@ cards=$(/usr/lib/glos/glos-cards 2>/dev/null)
 { echo yes >/run/glos-up/tried; } 2>/dev/null
 # The desktop only notices new apps in a folder that was there when it started. Without this, somebody's first Windows app only shows up after signing in again.
 mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}"/{applications,icons/hicolor}
+# The language of apps, and how dates and numbers are written, as chosen in Settings.
+chosen() { sed -n 's/.*"'"$1"'" *: *"\([a-z]*_[A-Z]*\)\(@[a-z]*\)\{0,1\}".*/\1.UTF-8\2/p' "${XDG_CONFIG_HOME:-$HOME/.config}/glos/settings.json" 2>/dev/null | head -1; }
+here() { [[ -n $1 && $(LC_ALL=$1 locale charmap 2>/dev/null) == UTF-8 ]]; }
+speaks=$(chosen language) counts=$(chosen region)
+if here "$speaks"; then export LANG=$speaks; fi
+if here "$counts"; then export LC_{TIME,NUMERIC,MONETARY,PAPER,MEASUREMENT,TELEPHONE,ADDRESS}="$counts"; fi
 exec systemd-cat -t glos-session start-hyprland -- --config /usr/share/glos/hyprland.lua

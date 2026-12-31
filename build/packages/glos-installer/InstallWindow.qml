@@ -87,8 +87,16 @@ AppWindow {
     Loader {
         id: page
         anchors.fill: parent
+        // The question on top is glass, so what lies under it steps aside.
+        layer.enabled: sure.open
+        layer.effect: ShaderEffect {
+            property vector2d full: Qt.vector2d(page.width, page.height)
+            property vector4d box: Qt.vector4d(sure.card.x - win.pane.x, sure.card.y - win.pane.y, sure.card.width, sure.card.height)
+            property real radius: sure.card.radius
+            fragmentShader: "qrc:/glos/cut.frag.qsb"
+        }
         onLoaded: Qt.callLater(win.settle)
         source: "Install" + (win.running ? "Run" : Plan.steps[Plan.step]) + ".qml"
     }
-    Ask { id: sure; parent: win.contentItem; careful: true }
+    Ask { id: sure; parent: win.contentItem; careful: true; clear: true }
 }

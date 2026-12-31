@@ -73,6 +73,9 @@ SetPage {
     }
 
     SetGroup {
+        SetRow { name: "Choose apps"; help: "The ones most people want, and an office app."; PageButton { blue: true; name: "Choose"; onUsed: page.lead("Picks") } }
+    }
+    SetGroup {
         visible: page.browsers.length > 0
         SetRow {
             name: "Open web pages with"
@@ -90,6 +93,53 @@ SetPage {
             help: page.missed ? "It could not be fetched. Check the internet and try again." : "For playing games. Not installed."
             PageText { visible: page.getting; faint: true; text: "Getting it\u2026" }
             PageButton { visible: !page.getting; name: "Get"; onUsed: { page.missed = false; page.getting = true; get.running = true; } }
+        }
+    }
+    // ---- What opens by itself after signing in: { file, name, icon, on }
+    property var starts: []
+    property bool choosing: false
+    function entryOf(a: var): string { return a.entry?.id ?? a.ids?.[0] ?? "" } // GlOS knows its own apps without looking them up
+    Process {
+        id: beginners
+        running: true
+        command: ["/usr/lib/glos/glos-starts", "list"]
+        stdout: StdioCollector { onStreamFinished: page.starts = text.split("\n").filter(l => l).map(l => { const [on, id, icon, name] = l.split("\t"); return { on: on === "on", id: id, icon: icon, name: name }; }) }
+    }
+    Process { id: begin; onExited: beginners.running = true }
+    function start(how: string, id: string): void { begin.command = ["/usr/lib/glos/glos-starts", how, id]; begin.running = true }
+    SetGroup {
+        title: "Open when you sign in"
+        Repeater {
+            model: page.starts
+            SetRow {
+                id: early
+                required property var modelData
+                app: Apps.all.find(a => page.entryOf(a) + ".desktop" === modelData.id) ?? { theme: modelData.icon }
+                name: modelData.name
+                Flip { name: early.modelData.name; on: early.modelData.on; onUsed: page.start(on ? "off" : "on", early.modelData.id) }
+            }
+        }
+        SetRow {
+            name: page.choosing ? "Which app?" : page.starts.length ? "Another app" : "Nothing opens by itself"
+            PageButton { name: page.choosing ? "Cancel" : "Choose"; onUsed: page.choosing = !page.choosing }
+        }
+        Flow {
+            visible: page.choosing
+            width: parent.width
+            topPadding: 4; bottomPadding: 10
+            Repeater {
+                model: page.choosing ? Apps.all.filter(a => page.entryOf(a) && page.entryOf(a) !== "glos-installer" && !page.starts.some(s => s.id === page.entryOf(a) + ".desktop")) : []
+                Press {
+                    id: maybe
+                    required property var modelData
+                    width: 92; height: 82
+                    name: modelData.name
+                    onUsed: { page.start("add", page.entryOf(modelData)); page.choosing = false; } // in this order: hiding them removes this button
+                    Rectangle { anchors { fill: parent; margins: 2 } radius: 12; color: maybe.lit || maybe.activeFocus ? Tone.under : "transparent" }
+                    AppPicture { anchors.horizontalCenter: parent.horizontalCenter; y: 11; size: 36; app: maybe.modelData }
+                    PageText { x: 6; y: 52; width: 80; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.NoWrap; elide: Text.ElideRight; text: maybe.name }
+                }
+            }
         }
     }
     // ---- Where apps go: C, or a volume made in Files

@@ -7,6 +7,8 @@ A Linux desktop made of glass, built on Arch Linux and Hyprland.
 - Floating glass taskbar, start menu, search, Control Centre and gadgets, in Clear, Blue or Black, light or dark
 - Its own Files, Settings, Terminal, Calendar, System monitor and Calculator
 - An installer that can put it next to Windows, with Secure Boot on
+- Disk lock, backup, firewall, printing, phone link, several desktops and screens
+- Windows apps through Wine
 - No telemetry
 
 ## Updates
@@ -15,6 +17,6 @@ Every night a robot here takes the newest Arch and Hyprland, builds the glass fo
 
 ## Licence
 
-GlOS's own code is under the GNU General Public License, version 3 or later: see [LICENSE](LICENSE). hyprglass (BSD-3-Clause), Quickshell (LGPL-3.0), shim, Limine and rEFInd keep their own licences, and the map of the installer is from Natural Earth (public domain).
+GlOS's own code is under the GNU General Public License, version 3 or later: see [LICENSE](LICENSE). hyprglass (BSD-3-Clause), Quickshell (LGPL-3.0), shim, Limine and rEFInd keep their own licences, the map of the globe is from Natural Earth (public domain), and the names of the emoji are from Unicode (Unicode-3.0).
 
 GlOS is not part of Arch Linux, Hyprland, Mozilla, Valve or Microsoft. Their names and logos belong to them.

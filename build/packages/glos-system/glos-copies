@@ -172,10 +172,13 @@ back() {
 # ---- The start-up menu. It shows itself after a change and after a start that failed. On other days it stays hidden,
 # and pressing a key as the computer starts brings it up.
 menu() {
-	local conf root n base a b more why show=no early=() late=()
+	local conf root keys n base a b more why show=no early=() late=()
 	[[ $(running) == /@ && ! -e /var/lib/glos/show && ! -e /run/glos/restart ]] || show=yes
 	compgen -G '/boot/EFI/*/limine.conf' >/dev/null || return 0
-	root="root=UUID=$(findmnt -no UUID /) rw"
+	# Behind a lock it has a name instead: for that GlOS waits as long as somebody needs to type the password.
+	root=$(disk)
+	if [[ $root == /dev/mapper/* ]]; then root="root=$root rw"; else root="root=UUID=$(findmnt -no UUID /) rw"; fi
+	keys=; [[ ! -f /boot/glos/keys.img ]] || keys='\n    module_path: boot():/glos/keys.img' # the keyboard to type it on
 	more=$(cat /usr/share/glos/cmdline /etc/kernel/cmdline 2>/dev/null | grep -v '^#' | tr '\n' ' ' || true)
 	mkdir -p /boot/glos
 	cmp -s /usr/share/glos/start-menu.png /boot/glos/menu.png || cp /usr/share/glos/start-menu.png /boot/glos/menu.png
@@ -186,7 +189,7 @@ menu() {
 			[[ -f /boot/vmlinuz-$base && -f /boot/initramfs-$base.img ]] || continue
 			printf '\n/%s\n' "$([[ $base == linux ]] && echo GlOS || echo 'GlOS with the spare kernel')"
 			[[ $base == linux ]] || echo '    comment: For when GlOS does not start after an update.'
-			printf '    protocol: linux\n    path: boot():/vmlinuz-%s\n    module_path: boot():/initramfs-%s.img\n    cmdline: %s rootflags=subvol=@ %s\n' "$base" "$base" "$root" "$more"
+			printf '    protocol: linux\n    path: boot():/vmlinuz-%s\n    module_path: boot():/initramfs-%s.img'"$keys"'\n    cmdline: %s rootflags=subvol=@ %s\n' "$base" "$base" "$root" "$more"
 		done
 		if ready && [[ -n $(numbers) ]]; then
 			printf '\n/Earlier versions\n    comment: Your own files stay as they are.\n'
@@ -197,7 +200,7 @@ menu() {
 				[[ -f /boot/glos/$a && -f /boot/glos/$b ]] || continue
 				why=$(clean "$(info "$n" description)")
 				[[ $why != "$AWAY" ]] || why="You went back from this one"
-				printf '\n//%s\n    comment: %s\n    protocol: linux\n    path: boot():/glos/%s\n    module_path: boot():/glos/%s\n    cmdline: %s rootflags=subvol=@snapshots/%s/snapshot %s\n' \
+				printf '\n//%s\n    comment: %s\n    protocol: linux\n    path: boot():/glos/%s\n    module_path: boot():/glos/%s'"$keys"'\n    cmdline: %s rootflags=subvol=@snapshots/%s/snapshot %s\n' \
 					"$(day "$n" '+%A %-d %B, %H:%M')$([[ $why != You* ]] || echo ' (put aside)')" "$why" "$a" "$b" "$root" "$n" "$more"
 			done
 		fi

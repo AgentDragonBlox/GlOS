@@ -30,6 +30,7 @@ Scope {
         readonly property real wide: Math.ceil((text.implicitWidth + 24) / 3) * 3
         visible: tips.shown !== null && !tips.peeking && Desk.open === ""
         color: "transparent"
+        screen: Desk.here
         anchors { left: true; bottom: true }
         margins.left: Math.round(((tips.shown?.at ?? 0) - wide / 2 - 15) / 3) * 3
         margins.bottom: 72
@@ -51,6 +52,7 @@ Scope {
         readonly property real wide: 12 + 162 * Math.max(1, tips.windows.length) + 6 * Math.max(0, tips.windows.length - 1)
         visible: tips.peeking && Desk.open === ""
         color: "transparent"
+        screen: Desk.here
         anchors { left: true; bottom: true }
         margins.left: Math.max(3, Math.round(((tips.shown?.at ?? 0) - wide / 2 - 15) / 3) * 3)
         margins.bottom: 72

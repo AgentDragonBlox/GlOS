@@ -48,7 +48,7 @@ AppWindow {
 
     function start(n: int): int { return n - (Diary.parts(n).w - (sunday ? 0 : 1) + 7) % 7 }
     function seen(from: int, to: int): var { version; return Diary.between(from, to).filter(e => !off.includes(e.kind)) }
-    function clock(m: int): string { return String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0") }
+    function clock(m: int): string { return When.minutes(m) }
     function full(n: int): string { const p = Diary.parts(n); return dayNames[p.w] + " " + p.d + " " + monthNames[p.m - 1] + (p.y === Diary.parts(today).y ? "" : " " + p.y) }
     function near(n: int): string { const p = Diary.parts(n); return n === today ? "Today" : n === today + 1 ? "Tomorrow" : n > today && n < today + 7 ? dayNames[p.w] : p.d + " " + monthNames[p.m - 1] }
     function count(n: int): string { const c = seen(n, n).length; return c === 0 ? "Nothing planned" : c === 1 ? "1 event" : c + " events" }
@@ -476,7 +476,7 @@ AppWindow {
                 readonly property var list: win.seen(first, first + 6)
                 readonly property var whole: { // across the top
                     const lanes = [], out = [];
-                    for (const e of list.filter(e => e.at < 0 || e.length >= 1440).sort((p, q) => q.to - q.from - p.to + p.from)) {
+                    for (const e of list.filter(e => e.at < 0 || e.length >= 1440).sort((p, q) => q.to - q.from - p.to + p.from || list.indexOf(p) - list.indexOf(q))) {
                         const s = { e: e, c0: Math.max(0, e.from - first), c1: Math.min(6, e.to - first), begins: e.from >= first, ends: e.to <= first + 6 };
                         let lane = 0;
                         while ((lanes[lane] ?? []).some(o => o.c0 <= s.c1 && o.c1 >= s.c0)) lane++;

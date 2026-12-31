@@ -8,6 +8,7 @@
 #                 That is a critical one, or any at all when this computer has not been brought up to date for a week
 #   alone yes|no  as root: whether guard may install
 #   from ADDRESS  as root: where the days are published
+#   get PACKAGES  as root: adds packages of the day this computer has
 #   now           says which day this is
 # Two keys. The owner's is part of GlOS and never leaves their computer: it says which robots may sign days (glos-keys).
 # The robot's signs the days (glos-day) and what it built. So a robot that was broken into can be replaced from afar.
@@ -234,6 +235,15 @@ alone)
 	[[ ${2:-} == yes || ${2:-} == no ]] || fail "yes or no"
 	mkdir -p /etc/glos
 	echo "$2" >/etc/glos/alone
+	;;
+get) # packages of the day this computer has. Nothing else changes
+	((EUID == 0)) || fail "Only for root"
+	shift
+	(($#)) || fail "glos-days get PACKAGE..."
+	for name; do [[ $name =~ ^[a-z0-9][a-z0-9@._+-]*$ ]] || fail "That is not a package: $name"; done
+	[[ $(findmnt -no FSROOT /) != /@snapshots/* ]] || fail "This is an earlier version of GlOS. Keep it or restart first."
+	pacman -Q -- "$@" &>/dev/null && exit 0
+	exec pacman -S --needed --noconfirm --noprogressbar -- "$@"
 	;;
 take) ((EUID == 0)) || fail "Only for root"; take "${@:2}" ;;
 from)

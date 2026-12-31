@@ -13,7 +13,7 @@ InstallPage {
         rows: Plan.boards; value: Plan.keyboard
         onPicked: value => Settings.set("keyboard", value)
     }
-    Field { y: parent.height - 32; width: boards.width; height: 32; onPage: true; path: ""; hint: "Type here to try it" }
+    Field { y: parent.height - 32; width: boards.width; height: 32; onPage: true; clear: true; path: ""; hint: "Type here to try it" }
     start: Plan.zone ? null : cities.field
     InstallList {
         id: cities
@@ -23,6 +23,6 @@ InstallPage {
         title: "Time zone"; hint: "Find a city or country"
         rows: Plan.zones; value: Plan.zone
         onPicked: value => { Plan.zone = value; clear(); page.Window.window.settle(); }
-        instead: InstallGlobe { zones: Plan.zones; value: Plan.zone; onPicked: value => cities.picked(value) }
+        instead: Globe { zones: Plan.zones; value: Plan.zone; onPicked: value => cities.picked(value) }
     }
 }

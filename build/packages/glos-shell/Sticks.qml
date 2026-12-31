@@ -8,6 +8,7 @@ Scope {
     id: sticks
     property var here: null // what is plugged in, by device; nothing yet at the start
     property var notes: ({})
+    signal plugged
 
     function take(list: var): void {
         const now = {};
@@ -19,6 +20,7 @@ Scope {
             }
         };
         walk(list, false, "");
+        if (here !== null && Object.keys(now).some(p => !here[p])) sticks.plugged();
         for (const path in now) {
             if (here === null || here[path] || now[path].open) continue;
             const open = () => Quickshell.execDetached(["glos-files", "--stick", path]);

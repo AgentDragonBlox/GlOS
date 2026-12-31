@@ -12,6 +12,8 @@ SetPage {
     property bool bad: false
     property string out: "" // who is about to be removed
     property var people: []
+    property int least: 4
+    Process { running: true; command: ["/usr/lib/glos/glos-lock", "on"]; onExited: code => { if (code === 0) page.least = 8 } } // it also opens the disk then
     function show(what: string): void { form = form === what ? "" : what; note = out = ""; }
     Process { id: who; running: true; command: ["sh", "-c", "getent passwd | awk -F: '$3>=1000 && $3<60000 {print $1\"\\t\"$5}'"]; stdout: StdioCollector { onStreamFinished: page.people = text.split("\n").filter(l => l).map(l => l.split("\t")).filter(l => l[0] !== Machine.login).map(l => ({ login: l[0], name: l[1].split(",")[0] || l[0] })) } }
     Process {
@@ -58,8 +60,8 @@ SetPage {
             Field { id: two; onPage: true; secret: true; path: Icons.lock; width: 320; hint: "The same one again"; onAccepted: savePassword.used() }
             Row {
                 spacing: 10
-                PageButton { id: savePassword; blue: true; height: 30; name: "Save"; enabled: one.text.length >= 4 && one.text === two.text; onUsed: if (enabled) admin.ask(["password"], one.text, "Your password is changed.") }
-                PageText { height: 30; verticalAlignment: Text.AlignVCenter; faint: true; text: one.text && one.text.length < 4 ? "Use at least 4 letters or numbers." : two.text && one.text !== two.text ? "These are not the same yet." : "" }
+                PageButton { id: savePassword; blue: true; height: 30; name: admin.running ? "Saving\u2026" : "Save"; enabled: !admin.running && one.text.length >= page.least && one.text === two.text; onUsed: if (enabled) admin.ask(["password"], one.text, "Your password is changed.") }
+                PageText { height: 30; verticalAlignment: Text.AlignVCenter; faint: true; text: one.text && one.text.length < page.least ? "Use at least " + page.least + " letters or numbers." : two.text && one.text !== two.text ? "These are not the same yet." : "" }
             }
         }
     }
@@ -117,6 +119,7 @@ SetPage {
                 help: asked ? "Their files will move to your home folder." : "Signs in as " + modelData.login
                 picture: "icons/set-face.png"
                 PageButton { visible: person.asked; name: "Keep"; onUsed: page.out = "" }
+                PageButton { visible: !person.asked; name: page.form === "key:" + person.modelData.login ? "Cancel" : "New password"; onUsed: page.show("key:" + person.modelData.login) }
                 PageButton {
                     blue: person.asked
                     name: "Remove"
@@ -127,18 +130,27 @@ SetPage {
                 }
             }
         }
+        Row {
+            visible: page.form.startsWith("key:")
+            spacing: 8; bottomPadding: 12
+            onVisibleChanged: { fresh.text = ""; if (visible) fresh.input.forceActiveFocus(); }
+            readonly property var whose: page.people.find(p => "key:" + p.login === page.form) ?? null
+            id: renew
+            Field { id: fresh; onPage: true; secret: true; path: Icons.lock; width: 320; hint: "New password for " + (renew.whose?.name ?? ""); onAccepted: give.used() }
+            PageButton { id: give; blue: true; height: 30; name: "Save"; enabled: !admin.running && fresh.text.length >= page.least; onUsed: if (enabled) admin.ask(["renew", renew.whose.login], fresh.text, renew.whose.name + " signs in with it from now on.") }
+        }
         SetRow { name: "Add someone"; help: "They get their own files and look."; PageButton { name: page.form === "add" ? "Cancel" : "Add"; onUsed: page.show("add") } }
         Column {
             visible: page.form === "add"
             spacing: 8; bottomPadding: 12
             onVisibleChanged: { them.text = ""; key.text = ""; if (visible) them.input.forceActiveFocus(); }
             Field { id: them; onPage: true; path: Icons.user; width: 320; hint: "Their name"; onAccepted: key.input.forceActiveFocus() }
-            Field { id: key; onPage: true; secret: true; path: Icons.lock; width: 320; hint: "A password for them"; onAccepted: add.used() }
+            Field { id: key; onPage: true; secret: true; path: Icons.lock; width: 320; hint: page.least > 4 ? "A password for them, at least " + page.least + " letters" : "A password for them"; onAccepted: add.used() }
             PageButton {
                 id: add
                 // Sign-in names have only plain small letters; accents are taken off.
                 readonly property string login: them.text.trim().toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "").replace(/^\d+/, "").slice(0, 30)
-                blue: true; height: 30; name: "Add"; enabled: login !== "" && key.text.length >= 4
+                blue: true; height: 30; name: "Add"; enabled: login !== "" && key.text.length >= page.least
                 onUsed: if (enabled) admin.ask(["add", login, them.text.trim()], key.text, them.text.trim() + " can now sign in.")
             }
         }

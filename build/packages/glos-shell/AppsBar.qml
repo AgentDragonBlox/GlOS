@@ -31,6 +31,8 @@ PanelWindow {
         if (from && to && from !== to) Apps.moveBar(from, to);
     }
 
+    screen: Desk.here
+    visible: Desk.there
     anchors { left: true; bottom: true }
     implicitWidth: bar.width + 51
     implicitHeight: 102
@@ -87,14 +89,17 @@ PanelWindow {
             scale: start.pressed ? 0.95 : 1
             Behavior on scale { NumberAnimation { duration: 120 } }
         }
+        // A right click beside the apps is for the bar itself.
+        MouseArea { width: parent.width; height: 80; acceptedButtons: Qt.RightButton; onClicked: mouse => Desk.ask("bar", Desk.wide - panel.bar.x - mouse.x, null) }
         MouseArea {
             id: start
             x: 0; y: 0
             width: 64; height: 80
             hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             Accessible.role: Accessible.Button
             Accessible.name: "Start"
-            onClicked: Desk.toggle("start")
+            onClicked: mouse => { if (mouse.button === Qt.RightButton) Desk.ask("bar", Desk.wide - panel.bar.x - 30, null); else Desk.toggle("start") }
         }
 
         Repeater {

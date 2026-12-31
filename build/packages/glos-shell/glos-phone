@@ -1,0 +1,84 @@
+#!/usr/bin/python3 -I
+"""The link with phones, through KDE Connect. One line of JSON for each answer.
+  list               the phones: [{ id, name, kind, near, paired, asked, asks, key, charge, charging, can }]
+  near               only those that are linked and here: { all }
+  watch              the same, again at every change; and { came, from } for a file that arrived
+  pair ID, accept ID, cancel ID, forget ID, ring ID
+  send ID FILE...    sends files, or links
+  browse ID          opens its files here: { path } or { failed }
+"""
+import json, re, sys, time
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+NAME, ROOT = "org.kde.kdeconnect", "/modules/kdeconnect"
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+def call(path, face, what, args=None, wait=4000):
+    out = bus.call_sync(NAME, path, face, what, args, None, Gio.DBusCallFlags.NO_AUTO_START, wait, None)
+    return out.unpack() if out else ()
+def props(path, face):
+    try:
+        return call(path, "org.freedesktop.DBus.Properties", "GetAll", GLib.Variant("(s)", (face,)))[0]
+    except GLib.Error:
+        return {}
+def phones():
+    try:
+        ids = call(ROOT, NAME + ".daemon", "devices", GLib.Variant("(bb)", (False, False)))[0]
+    except GLib.Error:
+        return []
+    all = []
+    for i in ids:
+        at = f"{ROOT}/devices/{i}"
+        d = props(at, NAME + ".device")
+        if not d or not (d.get("isReachable") or d.get("isPaired")):
+            continue
+        power = props(at + "/battery", NAME + ".device.battery") if d.get("isPaired") and d.get("isReachable") else {}
+        all.append({"id": i, "name": d.get("name", ""), "kind": d.get("type", ""), "near": d.get("isReachable", False), "paired": d.get("isPaired", False),
+                    "asked": d.get("isPairRequested", False), "asks": d.get("isPairRequestedByPeer", False), "key": d.get("verificationKey", "") if d.get("isPairRequested") or d.get("isPairRequestedByPeer") else "",
+                    "charge": power.get("charge", -1), "charging": power.get("isCharging", False), "files": "kdeconnect_sftp" in d.get("supportedPlugins", [])})
+    return sorted(all, key=lambda d: (not d["paired"], d["name"].lower()))
+def say(what): print(json.dumps(what, ensure_ascii=False), flush=True)
+
+what = sys.argv[1:]
+if not what or what[0] not in ("list", "near", "watch") and not (len(what) > 1 and re.fullmatch(r"[A-Za-z0-9_-]{8,64}", what[1])):
+    sys.exit(__doc__)
+at = f"{ROOT}/devices/{what[1]}" if len(what) > 1 else ""
+try:
+    if what[0] == "list": say(phones())
+    elif what[0] == "near": say({"all": [p for p in phones() if p["near"] and p["paired"]]})
+    elif what[0] == "watch":
+        loop, last, due = GLib.MainLoop(), [None], [0]
+        def look():
+            due[0] = 0
+            now = phones()
+            if now != last[0]:
+                last[0] = now
+                say(now)
+            return False
+        def soon(_bus, _from, where, face, name, words, *_):
+            if name == "shareReceived":  # the phone sent something
+                url = words.unpack()[0]
+                say({"came": Gio.File.new_for_uri(url).get_path() or url, "from": next((p["name"] for p in last[0] or [] if p["id"] in where), "The phone")})
+                return
+            if not due[0]: due[0] = GLib.timeout_add(150, look)
+        bus.signal_subscribe(NAME, None, None, None, None, Gio.DBusSignalFlags.NONE, soon)
+        bus.signal_subscribe("org.freedesktop.DBus", "org.freedesktop.DBus", "NameOwnerChanged", None, NAME, Gio.DBusSignalFlags.NONE, soon)
+        look()
+        loop.run()
+    elif what[0] in ("pair", "accept", "cancel", "forget"):
+        call(at, NAME + ".device", {"pair": "requestPairing", "accept": "acceptPairing", "cancel": "cancelPairing", "forget": "unpair"}[what[0]])
+    elif what[0] == "ring": call(at + "/findmyphone", NAME + ".device.findmyphone", "ring")
+    elif what[0] == "send":
+        urls = [f if re.match(r"^[a-z]+://", f) else Gio.File.new_for_path(f).get_uri() for f in what[2:]]
+        call(at + "/share", NAME + ".device.share", "shareUrls", GLib.Variant("(as)", (urls,)))
+    elif what[0] == "browse":
+        if not call(at + "/sftp", NAME + ".device.sftp", "mountAndWait", None, 30000)[0]:
+            say({"failed": "The phone did not open its files. On it, allow KDE Connect to share files."})
+        else:
+            places = call(at + "/sftp", NAME + ".device.sftp", "getDirectories")[0]
+            say({"path": next(iter(places), "") or call(at + "/sftp", NAME + ".device.sftp", "mountPoint")[0]})
+    else: sys.exit(__doc__)
+except GLib.Error as e:
+    if what[0] == "browse": say({"failed": "The phone does not answer."})
+    else: sys.exit(e.message)

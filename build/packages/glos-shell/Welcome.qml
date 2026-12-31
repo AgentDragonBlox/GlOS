@@ -83,7 +83,7 @@ FocusScope {
     ShaderEffectSource { id: picture; sourceItem: wall; visible: false }
     MouseArea { anchors.fill: parent; onClicked: { welcome.choosing = welcome.typing = false; word.forceActiveFocus(); } }
 
-    SystemClock { id: clock; precision: SystemClock.Minutes }
+    SystemClock { id: clock; enabled: When.ticking; precision: SystemClock.Minutes }
     Column {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.round(parent.height * 92 / 810)
@@ -97,7 +97,7 @@ FocusScope {
             size: 136
             font.letterSpacing: -6
             layer.effect: MultiEffect { shadowEnabled: true; shadowColor: Qt.rgba(0, 40 / 255, 110 / 255, 1); shadowOpacity: 0.55; shadowBlur: 1; blurMax: 28; shadowVerticalOffset: 2 }
-            text: Qt.formatTime(clock.date, "HH:mm")
+            text: When.bare(clock.date)
         }
     }
 

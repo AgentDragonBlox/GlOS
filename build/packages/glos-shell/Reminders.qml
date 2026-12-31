@@ -17,7 +17,7 @@ Scope {
             if (told[e.key] || now < from || now > until) continue;
             told[e.key] = true;
             const left = Math.round((e.start - now) / 60);
-            if (wanted) Notices.add({ title: e.name, text: e.all ? "Today" : left > 1 ? "In " + left + " minutes, at " + e.hour : left >= 0 ? "Now, at " + e.hour : "It began at " + e.hour, icon: "calendar", glyph: "", actions: [], urgent: false, stay: 12000, go: () => Quickshell.execDetached(["glos-calendar", e.day]) });
+            if (wanted) Notices.add({ title: e.name, text: e.all ? "Today" : left > 1 ? "In " + left + " minutes, at " + When.said(e.hour) : left >= 0 ? "Now, at " + When.said(e.hour) : "It began at " + When.said(e.hour), icon: "calendar", glyph: "", actions: [], urgent: false, stay: 12000, go: () => Quickshell.execDetached(["glos-calendar", e.day]) });
         }
     }
     Process {
@@ -27,6 +27,6 @@ Scope {
     }
     FileView { path: Quickshell.env("HOME") + "/.local/share/glos/calendar.ics"; watchChanges: true; printErrors: false; onFileChanged: { reload(); again.restart() } onLoaded: again.restart() }
     Timer { id: again; interval: 400; onTriggered: ask.running = true }
-    SystemClock { id: clock; precision: SystemClock.Minutes; onDateChanged: date.getMinutes() % 5 === 0 ? ask.running = true : reminders.look() }
+    SystemClock { id: clock; enabled: When.ticking; precision: SystemClock.Minutes; onDateChanged: date.getMinutes() % 5 === 0 ? ask.running = true : reminders.look() }
     Component.onCompleted: ask.running = true
 }

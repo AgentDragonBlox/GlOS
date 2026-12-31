@@ -1,0 +1,209 @@
+#!/bin/bash
+# The disk lock (LUKS2). It is chosen when GlOS is installed. Every secret comes in by stdin, never on the command line.
+#   make DEVICE LOGIN      the installer: locks that part with the password, opens it as "glos", and says the recovery key
+#   adopt DEVICE           the installer, and Files: a volume that opens with this password also opens by itself from now on
+#   volume DEVICE LETTER NAME   a new volume, locked like GlOS itself and opened as "glos-LETTER"
+#   set LOGIN | forget LOGIN    somebody's password opens the disk, or no longer does
+#   recovery               a new recovery key. The one before stops working.
+#   renew                  a new password for whoever got in with the recovery key, once
+#   start                  at every start: who opened the disk is signed in
+#   match                  then: the volumes also get the password that opened the disk, for a day on which GlOS itself is gone
+#   keys                   the keyboard for the question at the start
+#   on                     is the disk locked?
+# What each way in is for stands in the header of the disk as a token: "glos:LOGIN", "glos-recovery" or "glos-system".
+# The last one is a file on the locked disk itself. With it GlOS opens the volumes and changes passwords without asking again.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C.UTF-8
+umask 077
+key=${GLOS_LOCK_KEY:-/var/lib/glos/lock.key}
+LEAST=8 # letters. A thief can try passwords as fast as the computer allows.
+fail() { echo "$1" >&2; exit "${2:-1}"; }
+
+fast=(--pbkdf pbkdf2 --pbkdf-force-iterations 100000) # for secrets that nobody could guess anyway
+slow=(--pbkdf argon2id --iter-time 1200 --pbkdf-memory 524288)
+
+locked() { # the part that GlOS itself is on, when it is locked
+	local at; at=$(findmnt -no SOURCE /) at=${at%%\[*}
+	[[ $(lsblk -dnro TYPE "$at" 2>/dev/null) == crypt ]] || return 1
+	lsblk -nsrpo NAME,TYPE "$at" | awk '$2 == "part" { print $1; exit }' | grep .
+}
+volumes() { # the locked ones on the same disk that are open
+	lsblk -nrpo NAME,FSTYPE,PARTLABEL "/dev/$(lsblk -dnro PKNAME "$1")" | while read -r node kind label; do
+		[[ $kind != crypto_LUKS || ! $label =~ ^GlOS-([D-Z])$ || ! -e /dev/mapper/glos-${BASH_REMATCH[1]} ]] || echo "$node"
+	done
+}
+slots() { cryptsetup luksDump "$1" | awk '/^[A-Z]/ { on = /^Keyslots:/ } on && /^  [0-9]+:/ { sub(":", "", $1); print $1 }'; }
+ways() { # device, what for: the token and the slot of each such way in
+	cryptsetup luksDump "$1" | awk -v want="$2" '/^[A-Z]/ { on = /^Tokens:/ } on && /^  [0-9]+:/ { sub(":", "", $1); id = $1; is = $2 } on && $1 == "Keyslot:" && (is == want || (want == "glos:" && index(is, want) == 1)) { print id, $2, is }'
+}
+add() { # device, what for, fast or slow, and the file that opens it now; the new secret by stdin
+	local n had; had=$(slots "$1")
+	for ((n = 0; n < 32; n++)); do grep -qx "$n" <<<"$had" || break; done
+	((n < 32)) || return 1
+	local -n how=$3
+	cryptsetup luksAddKey -q --key-file "${4:-$key}" "${how[@]}" --new-key-slot "$n" "$1" - || return 1
+	printf '{"type":"%s","keyslots":["%s"]}' "$2" "$n" | cryptsetup token import --json-file - "$1"
+}
+drop() { # device, and lines of "ways"
+	local id slot
+	while read -r id slot _; do
+		[[ -n $id ]] || continue
+		cryptsetup token remove --token-id "$id" "$1" </dev/null
+		cryptsetup luksKillSlot -q --key-file "$key" "$1" "$slot" </dev/null
+	done <<<"$2"
+}
+opens() { cryptsetup open --test-passphrase --token-type none --key-slot "$2" --key-file - "$1" 2>/dev/null; } # device, slot; the secret by stdin
+word() { IFS= read -r secret || [[ -n $secret ]]; } # one line. Not on the command line, and not in a file.
+person() { [[ $1 =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || fail "That is not a person"; }
+
+format() { # device, name on it: locked with the file only, in slot 1 so that a password is tried first
+	cryptsetup luksFormat -q --type luks2 --label "$2" --key-slot 1 "${fast[@]}" --key-file "$key" "$1"
+	printf '{"type":"glos-system","keyslots":["1"]}' | cryptsetup token import --json-file - "$1"
+}
+bring() { # device, name. What makes it fast is remembered on the disk.
+	cryptsetup open --token-type none --key-file "$key" --allow-discards --perf-no_read_workqueue --perf-no_write_workqueue --persistent "$1" "$2"
+}
+recovery() { # devices. Only numbers: every keyboard has them, whatever its letters are. Typed in one go, with spaces or with dashes.
+	local n part shown='' device was
+	n=$(shuf -r -n 30 -i 0-9 --random-source=/dev/urandom | tr -d '\n')
+	for ((part = 0; part < 30; part += 5)); do shown+=" ${n:part:5}"; done
+	shown=${shown# }
+	for device; do
+		was=$(ways "$device" glos-recovery)
+		for part in "$n" "$shown" "${shown// /-}"; do printf %s "$part" | add "$device" glos-recovery fast; done
+		drop "$device" "$was"
+	done
+	echo "$shown"
+}
+set_one() { # device, login; $secret
+	local was; was=$(ways "$1" "glos:$2")
+	printf %s "$secret" | add "$1" "glos:$2" slow
+	drop "$1" "$was"
+}
+set_all() { # login; $secret
+	local own device
+	own=$(locked) || return 0
+	((${#secret} >= LEAST)) || fail "Use at least $LEAST letters or numbers. This password also opens the disk."
+	set_one "$own" "$1"
+	for device in $(volumes "$own"); do set_one "$device" "$1" || echo "$device keeps the old password" >&2; done
+}
+typed() { # what was typed at the start, one a line. The kernel keeps it for two minutes, for root only.
+	local id
+	id=$(keyctl search @u user cryptsetup 2>/dev/null) || return 0
+	keyctl pipe "$id" | tr '\0' '\n' | awk 'length && !had[$0]++'
+}
+owner() { # who can change this computer and open the disk
+	local login
+	while read -r _ _ login; do
+		login=${login#glos:}
+		if id -nG "$login" 2>/dev/null | grep -qw wheel; then echo "$login"; return; fi
+	done < <(ways "$1" glos:)
+}
+
+case ${1:-} in
+on) locked >/dev/null ;;
+make)
+	person "$3"; word; ((${#secret} >= LEAST)) || fail "That password is too short for a locked disk"
+	head -c 64 /dev/urandom >"$key"; chmod 400 "$key"
+	format "$2" GlOS
+	printf %s "$secret" | add "$2" "glos:$3" slow
+	recovery "$2"
+	bring "$2" glos
+	;;
+volume)
+	[[ $3 =~ ^[D-Z]$ ]] || fail "That is not a volume"
+	format "$2" "$4"
+	bring "$2" "glos-$3"
+	;;
+adopt) # says nothing about why not: wrong password, or not a lock at all
+	word
+	printf %s "$secret" | cryptsetup open --test-passphrase --token-type none --key-file - "$2" 2>/dev/null || exit 4
+	[[ -s $key ]] || exit 0
+	was=$(ways "$2" glos-system)
+	add "$2" glos-system fast <(printf %s "$secret") <"$key"
+	drop "$2" "$was"
+	;;
+set) person "$2"; word; set_all "$2" ;;
+forget)
+	person "$2"
+	own=$(locked) || exit 0
+	for device in "$own" $(volumes "$own"); do drop "$device" "$(ways "$device" "glos:$2")"; done
+	;;
+recovery)
+	own=$(locked) || fail "This disk is not locked"
+	mapfile -t all < <(volumes "$own")
+	recovery "$own" "${all[@]}"
+	;;
+renew)
+	[[ $(cat /run/glos/opened 2>/dev/null) == recovery ]] || fail "Change your password in Settings, Accounts"
+	who=$(id -un "${SUDO_UID:?}")
+	id -nG "$who" | grep -qw wheel || fail "Only the owner of the computer can do this"
+	word
+	set_all "$who"
+	printf '%s:%s\n' "$who" "$secret" | chpasswd
+	echo "$who" >/run/glos/opened
+	;;
+start)
+	own=$(locked) || exit 0
+	mkdir -p -m755 /run/glos
+	mapfile -t people < <(ways "$own" glos:)
+	who=
+	while IFS= read -r secret; do
+		while read -r _ slot _; do ! printf %s "$secret" | opens "$own" "$slot" || { who=recovery; break 2; }; done < <(ways "$own" glos-recovery)
+	done < <(typed)
+	if [[ -z $who && ${#people[@]} == 1 ]]; then
+		who=${people[0]##*glos:} # who else. Trying it would only cost time.
+	elif [[ -z $who ]]; then
+		while IFS= read -r secret; do
+			for line in "${people[@]}"; do read -r _ slot name <<<"$line"; ! printf %s "$secret" | opens "$own" "$slot" || { who=${name#glos:}; break 2; }; done
+		done < <(typed)
+	fi
+	umask 022
+	echo "$who" >/run/glos/opened
+	[[ $who != recovery ]] || who=$(owner "$own")
+	# Whoever opened the disk has just proved who they are, so they do not type it twice.
+	if [[ $who =~ ^[a-z][a-z0-9_-]{0,30}$ ]] && (($(id -u "$who" 2>/dev/null || echo 0) >= 1000)); then
+		{ cat /usr/share/glos/greetd.toml; printf '\n[initial_session]\ncommand = "/usr/lib/glos/glos-session"\nuser = "%s"\n' "$who"; } >/run/glos/greetd.toml
+	fi
+	;;
+match)
+	own=$(locked) || exit 0
+	who=$(cat /run/glos/opened 2>/dev/null || true)
+	[[ $who =~ ^[a-z] && $who != recovery ]] || exit 0
+	read -r _ slot _ < <(ways "$own" "glos:$who") || exit 0
+	for device in $(volumes "$own"); do
+		[[ -z $(ways "$device" "glos:$who") ]] || continue
+		while IFS= read -r secret; do
+			printf %s "$secret" | opens "$own" "$slot" || continue
+			set_one "$device" "$who"
+			break
+		done < <(typed)
+	done
+	;;
+keys)
+	locked >/dev/null || exit 0
+	# Of the person who changed theirs last. Each one writes their own file, so its owner has to be right.
+	layout=
+	while read -r file; do
+		who=$(basename "$(dirname "$file")")
+		[[ ! -L $file && $(stat -c %U "$file") == "$who" ]] || continue
+		IFS=$'\t' read -r _ _ layout _ <"$file" || true
+		break
+	done < <(ls -t /var/lib/glos/people/*/look 2>/dev/null)
+	[[ $layout =~ ^[a-z_]+(:[A-Za-z0-9_-]+)?$ ]] || layout=
+	variant=; [[ $layout != *:* ]] || variant=${layout#*:}
+	umask 022
+	if [[ -n $layout ]]; then
+		{ grep -vE '^XKB(LAYOUT|VARIANT)=' /etc/vconsole.conf || true; printf 'XKBLAYOUT=%s\nXKBVARIANT=%s\n' "${layout%%:*}" "$variant"; } >/run/glos/vconsole
+		cmp -s /run/glos/vconsole /etc/vconsole.conf || { cp /run/glos/vconsole /etc/vconsole.conf.new && mv /etc/vconsole.conf.new /etc/vconsole.conf; }
+	fi
+	# The start-up files need not be made anew: this goes on top of them, for every version of GlOS that is kept.
+	mountpoint -q /boot || exit 0
+	mkdir -p /boot/glos
+	at=$(mktemp -d /run/glos-keys.XXXX); trap 'rm -rf "${at:?}"' EXIT
+	mkdir -p "$at/etc"; cp /etc/vconsole.conf "$at/etc/"; touch -d @0 "$at/etc/vconsole.conf" "$at/etc"
+	(cd "$at" && bsdtar --uid 0 --gid 0 --null -cnf - --format=newc -T <(printf 'etc\0etc/vconsole.conf\0') | gzip -n9) >/run/glos/keys.img
+	cmp -s /run/glos/keys.img /boot/glos/keys.img || { cp /run/glos/keys.img /boot/glos/keys.new && sync -f /boot/glos/keys.new && mv /boot/glos/keys.new /boot/glos/keys.img && sync -f /boot; }
+	;;
+*) fail "What should be done?" ;;
+esac

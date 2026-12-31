@@ -2,44 +2,53 @@
 # and the glass settings they need.
 
 pkgname=glos-shell
-pkgver=0.19.0
+pkgver=0.24.0
 pkgrel=1
 pkgdesc='GlOS desktop'
 arch=(any)
 license=(GPL-3.0-or-later)
-depends=('glos-system>=0.9.0' quickshell hyprland greetd adwaita-cursors 'glos-ui>=0.11.1' hyprglass inter-font qt6-svg qt6-declarative
+depends=('glos-system>=0.12.0' quickshell hyprland greetd adwaita-cursors 'glos-ui>=0.14.0' hyprglass inter-font qt6-svg qt6-declarative
 	pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager wireless-regdb bluez bluez-utils upower
 	power-profiles-daemon brightnessctl hyprsunset gsettings-desktop-schemas libnotify xdg-utils polkit fakeroot librsvg adw-gtk-theme qt6ct ttf-jetbrains-mono noto-fonts
 	noto-fonts-cjk noto-fonts-emoji adwaita-icon-theme udisks2 gvfs gvfs-mtp exfatprogs flatpak bazaar xorg-xprop xdg-user-dirs
-	iio-sensor-proxy fprintd)
-makedepends=(librsvg)
+	iio-sensor-proxy fprintd tzdata rsync python wl-clipboard orca speech-dispatcher espeak-ng wf-recorder kdeconnect sshfs python-gobject fwupd)
+makedepends=(librsvg qt6-shadertools)
 options=(!debug)
 install=glos-shell.install
-source=(Fingers.qml Fold.qml KeysBoard.qml KeysPad.qml fold.lua glos-finger pam-finger face-green.svg face-violet.svg face-coral.svg face-gold.svg AppPicture.qml Apps.qml AppsBar.qml AskAdmin.qml BlueButton.qml Choices.qml Chosen.qml ControlCentre.qml Copies.qml
-	Desk.qml DesktopIcon.qml DesktopIcons.qml DesktopMenu.qml Disc.qml Find.qml Finder.qml FolderFace.qml FolderMenu.qml GadgetHands.qml Gadgets.qml Ink.qml JumpList.qml Keeper.qml Level.qml Lock.qml
-	Machine.qml MenuRows.qml MenuWindow.qml Nap.qml Notice.qml NoticeStack.qml Notices.qml OpenWindows.qml Picker.qml Reminders.qml ResultPicture.qml
+source=(Shop.qml SetPicks.qml SetHelp.qml Questions.qml help.json icon-help.svg glos-get glos-firmware Phones.qml SetPhone.qml glos-phone Spaces.qml SpacePop.qml Film.qml FilmRim.qml glos-film Clips.qml Copied.qml emoji.json glos-clips Wall.qml Knocks.qml Flash.qml SetAccessibility.qml glos-aloud xkb-evdev xkb-sticky colours-red.frag colours-green.frag colours-blue.frag colours-grey.frag colours-turned.frag Backup.qml SetBackup.qml Tube.qml glos-backup Globe.qml SetTime.qml SetLanguage.qml Boards.qml KeysPop.qml globe.frag globe-land.png globe-ids.png globe-ids.txt globe-more.json 60-glos-clock.rules NewWord.qml Printing.qml InkTubes.qml set-printer.svg test-page.svg Fingers.qml Fold.qml KeysBoard.qml KeysPad.qml fold.lua glos-finger pam-finger face-green.svg face-violet.svg face-coral.svg face-gold.svg AppPicture.qml Apps.qml AppsBar.qml AskAdmin.qml BlueButton.qml Choices.qml Chosen.qml ControlCentre.qml Copies.qml
+	Desk.qml DesktopIcon.qml DesktopIcons.qml DesktopMenu.qml Disc.qml Find.qml Finder.qml FolderFace.qml FolderMenu.qml GadgetHands.qml Gadgets.qml Guide.qml Ink.qml JumpList.qml Keeper.qml Level.qml Lock.qml
+	Machine.qml MenuRows.qml MenuWindow.qml Nap.qml Notice.qml NoticeStack.qml Notices.qml OpenWindows.qml Picker.qml Reminders.qml ResultPicture.qml Screens.qml ScreenMap.qml Music.qml glos-starts
 	Rule.qml SetAccounts.qml SetAppearance.qml SetApps.qml SetBanner.qml SetBattery.qml SetCard.qml SetChooser.qml
 	SetDesktop.qml SetDevices.qml SetDisplay.qml SetFace.qml SetGroup.qml SetIndex.qml SetInternet.qml SetNotifications.qml
-	SetPage.qml SetPhotos.qml SetPicture.qml SetPrivacy.qml SetRow.qml SetSound.qml SetUpdates.qml SetWindow.qml Shelf.qml
-	StartMenu.qml Sticks.qml Tile.qml Tip.qml TrayBar.qml Updates.qml VolumePop.qml Wallpaper.qml Weather.qml Welcome.qml Windows.qml
-	Words.qml settings.qml shell.qml greeter.qml greeter.lua hyprland.lua glos-people glos-session greetd.toml greetd.conf pam-lock pam-sign-in glos-shell-tmpfiles.conf screen.lua glass.lua desktop.lua windows.lua 20_glos.gschema.override 44-glos.conf glos-looks glos-icons glos-link glos-desktop glos-link.desktop qt6ct.conf qt-day.conf qt-night.conf index.theme icon-names firefox-policies.json firefox-start.js firefox-glos.cfg firefox.css gtk-glass.css gtk-lights.css button-close-symbolic.svg button-grow-symbolic.svg button-maximise-symbolic.svg button-minimise-symbolic.svg glos-settings glos-settings.desktop glos-admin org.glos.admin.policy day.jpg night.jpg icon-calculator.svg icon-calendar.svg icon-files.svg icon-games.svg icon-monitor.svg icon-settings.svg icon-store.svg
+	SetPage.qml SetPhotos.qml SetPicture.qml SetPrivacy.qml SetRow.qml SetSound.qml SetUpdates.qml SetWindow.qml Shelf.qml Shot.qml
+	StartMenu.qml Sticks.qml Tile.qml Tip.qml TrayBar.qml TrayCard.qml TrayDrop.qml Updates.qml VolumePop.qml Wallpaper.qml Weather.qml Welcome.qml Windows.qml
+	Words.qml settings.qml shell.qml greeter.qml greeter.lua hyprland.lua glos-people glos-session greetd.toml greetd.conf pam-lock pam-sign-in glos-shell-tmpfiles.conf screen.lua glass.lua desktop.lua windows.lua 20_glos.gschema.override 44-glos.conf glos-looks glos-icons glos-link glos-desktop glos-link.desktop qt6ct.conf qt-day.conf qt-night.conf index.theme icon-names firefox-policies.json firefox-start.js firefox-glos.cfg firefox.css gtk-glass.css gtk-lights.css button-close-symbolic.svg button-grow-symbolic.svg button-maximise-symbolic.svg button-minimise-symbolic.svg glos-settings glos-settings.desktop glos-admin org.glos.admin.policy day.jpg night.jpg icon-calculator.svg icon-calendar.svg icon-files.svg icon-games.svg icon-monitor.svg icon-scan.svg icon-settings.svg icon-store.svg
 	icon-terminal.svg pic-bin.svg pic-bin-full.svg pic-file-code.svg pic-file-film.svg pic-file-other.svg pic-file-pdf.svg pic-file-picture.svg
 	pic-file-sheet.svg pic-file-song.svg pic-file-text.svg pic-file-zip.svg pic-mark.svg pic-folder-blue.svg pic-folder-downloads.svg pic-folder-games.svg pic-folder-green.svg pic-folder-music.svg pic-folder-pictures.svg pic-folder-yellow.svg pic-you.svg
 	set-add.svg set-box.svg set-done.svg set-face.svg set-globe.svg set-laptop.svg set-mouse.svg set-phone.svg set-phones.svg set-router.svg set-screen.svg set-shield.svg sky-cloud.svg sky-fog.svg sky-moon.svg sky-partly-night.svg sky-partly.svg sky-rain.svg sky-snow.svg sky-storm.svg sky-sun.svg start-day.svg start-night.svg)
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
 
+build() {
+	/usr/lib/qt6/bin/qsb --qt6 -b -O -o globe.frag.qsb globe.frag
+}
+
 package() {
 	local shell="$pkgdir/usr/share/glos/shell"
-	install -Dm644 *.qml day.jpg night.jpg -t "$shell/"
+	install -Dm644 *.qml emoji.json help.json day.jpg night.jpg -t "$shell/"
+	install -Dm644 globe.frag.qsb globe-land.png globe-ids.png globe-ids.txt globe-more.json -t "$shell/globe/" # the map: see globe-map.py
+	install -Dm644 60-glos-clock.rules -t "$pkgdir/usr/share/polkit-1/rules.d/"
 	install -Dm644 screen.lua fold.lua glass.lua desktop.lua windows.lua -t "$pkgdir/usr/share/glos/"
+	install -Dm644 colours-*.frag -t "$pkgdir/usr/share/glos/"
+	install -Dm644 xkb-evdev "$pkgdir/etc/xkb/rules/evdev"
+	install -Dm644 xkb-sticky "$pkgdir/etc/xkb/compat/glos"
 	# Other apps: letters, colours, folders and files as in GlOS.
 	install -Dm644 20_glos.gschema.override -t "$pkgdir/usr/share/glib-2.0/schemas/"
 	install -Dm644 44-glos.conf -t "$pkgdir/etc/fonts/conf.d/"
-	install -Dm755 glos-looks glos-icons glos-link glos-desktop -t "$pkgdir/usr/lib/glos/"
+	install -Dm755 glos-looks glos-icons glos-link glos-desktop glos-starts glos-backup glos-aloud glos-clips glos-film glos-phone glos-firmware glos-get -t "$pkgdir/usr/lib/glos/"
 	# Signing in and locking.
 	install -Dm755 glos-people glos-session glos-finger -t "$pkgdir/usr/lib/glos/"
 	install -Dm644 greeter.lua hyprland.lua greetd.toml -t "$pkgdir/usr/share/glos/"
@@ -67,8 +76,9 @@ package() {
 	install -Dm644 icon-settings.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/glos-settings.svg"
 	install -d "$shell/icons"
 	for f in *.svg; do
-		[[ $f == button-* ]] && continue
+		[[ $f == button-* || $f == test-page.svg ]] && continue
 		rsvg-convert -o "$shell/icons/${f%.svg}.png" "$f"
 	done
 	chmod 644 "$shell"/icons/*
+	rsvg-convert -f pdf -o "$pkgdir/usr/share/glos/test-page.pdf" test-page.svg
 }

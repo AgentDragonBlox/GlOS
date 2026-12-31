@@ -1,0 +1,2 @@
+# A printer on a cable that does not speak the modern language (07/01/04, which ipp-usb takes): GlOS looks for its driver.
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ENV{ID_USB_INTERFACES}=="*:0701*", ENV{ID_USB_INTERFACES}!="*:070104:*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="glos-printer.service"

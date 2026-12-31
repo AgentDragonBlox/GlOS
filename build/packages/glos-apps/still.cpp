@@ -12,7 +12,27 @@
 #include <memory>
 using namespace Qt::StringLiterals;
 
+// A file from anywhere may try to break the program that reads it. So that one runs shut in: it sees this file
+// and the programs, and nothing else; no other files, no network.
+QByteArray shutIn(const QString &path, const QStringList &program, const std::atomic_bool *off) {
+    QStringList how{u"--unshare-all"_s, u"--die-with-parent"_s, u"--new-session"_s, u"--clearenv"_s, u"--ro-bind"_s, u"/usr"_s, u"/usr"_s, u"--ro-bind-try"_s, u"/etc/fonts"_s, u"/etc/fonts"_s,
+        u"--symlink"_s, u"usr/lib"_s, u"/lib"_s, u"--symlink"_s, u"usr/lib"_s, u"/lib64"_s, u"--proc"_s, u"/proc"_s, u"--dev"_s, u"/dev"_s, u"--tmpfs"_s, u"/tmp"_s, u"--ro-bind"_s, QFileInfo(path).canonicalFilePath(), u"/in"_s};
+    QProcess p;
+    p.setStandardErrorFile(QProcess::nullDevice());
+    p.start(u"bwrap"_s, how + program);
+    for (int i = 0; i < 80 && !p.waitForFinished(100); ++i) if ((off && *off) || p.state() == QProcess::NotRunning) break;
+    if (p.state() != QProcess::NotRunning) { p.kill(); p.waitForFinished(1000); return {}; }
+    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0 ? p.readAllStandardOutput() : QByteArray();
+}
+
 namespace {
+// One page of a document, as large as the window for printing shows it: <page>/<path>
+QImage sheet(const QString &id, const std::atomic_bool &off) {
+    const QString page = QString::number(id.section(u'/', 0, 0).toInt()), path = u'/' + id.section(u'/', 1, -1, QString::SectionSkipEmpty);
+    QImage i;
+    if (!off) i.loadFromData(shutIn(path, {u"/usr/bin/pdftoppm"_s, u"-png"_s, u"-f"_s, page, u"-l"_s, page, u"-singlefile"_s, u"-scale-to"_s, u"1100"_s, u"/in"_s}, &off), "png");
+    return i;
+}
 QImage make(const QString &path, const std::atomic_bool &off) {
     const QFileInfo file(path);
     if (!file.isFile() || !file.isReadable() || file.size() == 0) return {};
@@ -22,20 +42,11 @@ QImage make(const QString &path, const std::atomic_bool &off) {
     if (QImage i; i.load(kept)) return i;
     if (off) return {};
 
-    // A file from anywhere may try to break the program that reads it. So that one runs shut in: it sees this file
-    // and the programs, and nothing else; no other files, no network.
-    QStringList how{u"--unshare-all"_s, u"--die-with-parent"_s, u"--new-session"_s, u"--clearenv"_s, u"--ro-bind"_s, u"/usr"_s, u"/usr"_s, u"--ro-bind-try"_s, u"/etc/fonts"_s, u"/etc/fonts"_s,
-        u"--symlink"_s, u"usr/lib"_s, u"/lib"_s, u"--symlink"_s, u"usr/lib"_s, u"/lib64"_s, u"--proc"_s, u"/proc"_s, u"--dev"_s, u"/dev"_s, u"--tmpfs"_s, u"/tmp"_s, u"--ro-bind"_s, file.canonicalFilePath(), u"/in"_s};
-    if (file.suffix().compare(u"pdf"_s, Qt::CaseInsensitive) == 0) how << u"/usr/bin/pdftoppm"_s << u"-png"_s << u"-singlefile"_s << u"-scale-to"_s << u"640"_s << u"/in"_s;
-    else how << u"/usr/bin/ffmpegthumbnailer"_s << u"-i"_s << u"/in"_s << u"-o"_s << u"-"_s << u"-c"_s << u"png"_s << u"-s"_s << u"640"_s << u"-t"_s << u"12"_s;
-    QProcess p;
-    p.setStandardErrorFile(QProcess::nullDevice());
-    p.start(u"bwrap"_s, how);
-    for (int i = 0; i < 80 && !p.waitForFinished(100); ++i) if (off || p.state() == QProcess::NotRunning) break;
-    if (p.state() != QProcess::NotRunning) { p.kill(); p.waitForFinished(1000); return {}; }
-    const QByteArray png = p.readAllStandardOutput();
+    const bool pdf = file.suffix().compare(u"pdf"_s, Qt::CaseInsensitive) == 0;
+    const QByteArray png = shutIn(path, pdf ? QStringList{u"/usr/bin/pdftoppm"_s, u"-png"_s, u"-singlefile"_s, u"-scale-to"_s, u"640"_s, u"/in"_s}
+        : QStringList{u"/usr/bin/ffmpegthumbnailer"_s, u"-i"_s, u"/in"_s, u"-o"_s, u"-"_s, u"-c"_s, u"png"_s, u"-s"_s, u"640"_s, u"-t"_s, u"12"_s}, &off);
     QImage i;
-    if (p.exitCode() != 0 || !i.loadFromData(png, "png")) return {};
+    if (png.isEmpty() || !i.loadFromData(png, "png")) return {};
     QDir().mkpath(dir);
     if (QSaveFile f(kept); f.open(QIODevice::WriteOnly) && f.write(png) == png.size()) f.commit();
     // Only the newest are worth their room.
@@ -45,9 +56,9 @@ QImage make(const QString &path, const std::atomic_bool &off) {
 
 class Answer : public QQuickImageResponse {
 public:
-    Answer(const QString &path, const QSize &wanted, QThreadPool *pool) {
-        pool->start([this, path, wanted, off = m_off] {
-            QImage i = make(path, *off);
+    Answer(const QString &path, const QSize &wanted, bool sheets, QThreadPool *pool) {
+        pool->start([this, path, wanted, sheets, off = m_off] {
+            QImage i = sheets ? sheet(path, *off) : make(path, *off);
             if (!i.isNull() && !wanted.isEmpty() && (i.width() > wanted.width() || i.height() > wanted.height())) i = i.scaled(wanted, Qt::KeepAspectRatio, Qt::SmoothTransformation);
             m_image = i;
             emit finished(); // Qt keeps this answer until then, cancelled or not
@@ -63,6 +74,6 @@ private:
 };
 }
 
-Stills::Stills() { m_pool.setMaxThreadCount(2); }
+Stills::Stills(bool sheets) : m_sheets(sheets) { m_pool.setMaxThreadCount(2); }
 Stills::~Stills() { m_pool.clear(); m_pool.waitForDone(); }
-QQuickImageResponse *Stills::requestImageResponse(const QString &id, const QSize &wanted) { return new Answer(QUrl::fromPercentEncoding(id.toUtf8()), wanted, &m_pool); }
+QQuickImageResponse *Stills::requestImageResponse(const QString &id, const QSize &wanted) { return new Answer(QUrl::fromPercentEncoding(id.toUtf8()), wanted, m_sheets, &m_pool); }

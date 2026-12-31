@@ -8,6 +8,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QQmlComponent>
+#include <QTemporaryFile>
+#include <QTimeZone>
 #include <QUrl>
 
 using namespace Qt::StringLiterals;
@@ -67,12 +69,13 @@ Picker::Picker(QQmlApplicationEngine *engine) : QObject(engine), m_engine(engine
     // It stays a while, so that a second question opens at once, and then makes room.
     m_idle.setSingleShot(true);
     m_idle.setInterval(120000);
+    new PrintDoor(this, engine);
     connect(&m_idle, &QTimer::timeout, qApp, &QCoreApplication::quit);
     m_idle.start();
 }
 bool Picker::start() {
     auto bus = QDBusConnection::sessionBus();
-    return bus.registerObject(u"/org/freedesktop/portal/desktop"_s, this, QDBusConnection::ExportAllSlots) && bus.registerService(QLatin1StringView(Service));
+    return bus.registerObject(u"/org/freedesktop/portal/desktop"_s, this, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAdaptors) && bus.registerService(QLatin1StringView(Service));
 }
 
 uint Picker::ask(const QDBusObjectPath &handle, const QVariantMap &wanted, const QVariantMap &options) {
@@ -164,4 +167,63 @@ void Picker::reply(const Asked &a, uint code, const QVariantMap &results) {
     bus.send(a.call.createReply({code, results}));
     bus.unregisterObject(a.handle.path());
     if (m_open.isEmpty()) m_idle.start();
+}
+void Picker::rest(bool on) { if (!on) m_idle.stop(); else if (m_open.isEmpty()) m_idle.start(); }
+
+uint PrintDoor::PreparePrint(const QDBusObjectPath &, const QString &, const QString &, const QString &, const QVariantMap &settings, const QVariantMap &page, const QVariantMap &, QVariantMap &results) {
+    // Apps say Letter or A4 by the language they are in. What counts is where the computer is.
+    static const QList<QLocale::Territory> letter{QLocale::UnitedStates, QLocale::Canada, QLocale::Mexico, QLocale::Philippines, QLocale::Chile, QLocale::Colombia, QLocale::Venezuela, QLocale::CostaRica,
+        QLocale::Guatemala, QLocale::ElSalvador, QLocale::Nicaragua, QLocale::Panama, QLocale::PuertoRico, QLocale::DominicanRepublic};
+    QVariantMap sheet = page;
+    const double wide = page.value(u"Width"_s).toDouble(), high = page.value(u"Height"_s).toDouble();
+    if (wide < 1 || high < 1 || (qAbs(wide - 210) < 1 && qAbs(high - 297) < 1) || (qAbs(wide - 215.9) < 1 && qAbs(high - 279.4) < 1)) {
+        const bool us = letter.contains(QTimeZone::systemTimeZone().territory());
+        for (const auto &key : {u"PPDName"_s, u"Name"_s, u"DisplayName"_s}) sheet.remove(key);
+        sheet[u"Name"_s] = us ? u"na_letter"_s : u"iso_a4"_s;
+        sheet[u"PPDName"_s] = sheet[u"DisplayName"_s] = us ? u"Letter"_s : u"A4"_s;
+        sheet[u"Width"_s] = us ? 215.9 : 210.; sheet[u"Height"_s] = us ? 279.4 : 297.;
+        for (const auto &key : {u"MarginTop"_s, u"MarginBottom"_s, u"MarginLeft"_s, u"MarginRight"_s}) if (!sheet.contains(key)) sheet[key] = 6.35;
+        if (!sheet.contains(u"Orientation"_s)) sheet[u"Orientation"_s] = u"portrait"_s;
+    }
+    static uint token = 0;
+    results = {{u"settings"_s, settings}, {u"page-setup"_s, sheet}, {u"token"_s, ++token}};
+    return 0;
+}
+
+uint PrintDoor::Print(const QDBusObjectPath &handle, const QString &, const QString &, const QString &title, const QDBusUnixFileDescriptor &pages, const QVariantMap &, const QDBusMessage &call, QVariantMap &) {
+    call.setDelayedReply(true);
+    m_picker->rest(false);
+    Asked a{call, handle.path(), {}, nullptr};
+    const auto no = [&] { QDBusConnection::sessionBus().send(call.createReply({2u, QVariantMap()})); if (!a.file.isEmpty()) QFile::remove(a.file); if (m_open.isEmpty()) m_picker->rest(true); return 0u; };
+    QFile from;
+    QTemporaryFile to(QDir::tempPath() + u"/glos-print-XXXXXX.pdf"_s);
+    if (!pages.isValid() || !from.open(pages.fileDescriptor(), QIODevice::ReadOnly) || !to.open()) return no();
+    for (QByteArray part; !(part = from.read(1 << 20)).isEmpty();) if (to.write(part) != part.size()) return no();
+    to.close();
+    to.setAutoRemove(false);
+    a.file = to.fileName();
+    QQmlComponent print(m_engine, "GlOSApps", "Print");
+    QObject *made = print.createWithInitialProperties({{u"given"_s, QVariantMap{{u"file"_s, a.file}, {u"title"_s, title}}}});
+    a.window = qobject_cast<QWindow *>(made);
+    if (!a.window) { qWarning("%s", qPrintable(print.errorString())); delete made; return no(); }
+    connect(a.window, SIGNAL(finished(bool)), this, SLOT(finished(bool)));
+    auto *h = new PickerHandle(a.window);
+    connect(h, &PickerHandle::closed, a.window, [w = a.window] { if (w) w->close(); });
+    QDBusConnection::sessionBus().registerObject(a.handle, h, QDBusConnection::ExportAllSlots);
+    m_open << a;
+    return 0;
+}
+
+void PrintDoor::finished(bool sent) {
+    for (qsizetype i = 0; i < m_open.size(); ++i) {
+        if (m_open[i].window != sender()) continue;
+        const Asked a = m_open.takeAt(i);
+        auto bus = QDBusConnection::sessionBus();
+        bus.send(a.call.createReply({sent ? 0u : 1u, QVariantMap()}));
+        bus.unregisterObject(a.handle);
+        QFile::remove(a.file);
+        a.window->deleteLater();
+        if (m_open.isEmpty()) m_picker->rest(true);
+        return;
+    }
 }

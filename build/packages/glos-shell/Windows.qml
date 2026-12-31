@@ -25,13 +25,13 @@ Singleton {
     readonly property var every: [...Apps.bar, ...guests]
     // On a narrow screen, such as a laptop held upright, pinned ones that are not open leave the bar first.
     readonly property var apps: {
-        const room = Math.max(3, Math.floor(((Quickshell.screens[0]?.width ?? 1440) - 34 - Desk.trayWide - 549) / 54) + 9), out = [...every];
+        const room = Math.max(3, Math.floor((Desk.wide - 34 - Desk.trayWide - 549) / 54) + 9), out = [...every];
         for (let i = out.length - 1; i >= 0 && out.length > room; i--)
             if (Apps.bar.includes(out[i]) && !all.some(w => Apps.of(w.appId) === out[i])) out.splice(i, 1);
         return out.slice(0, room);
     }
     readonly property real barWide: Math.ceil((72 + 53 * apps.length) / 3) * 3 // of the left bar. On whole screen dots at 4/3 scale
-    readonly property var inOrder: { const names = every.map(a => a.folder ? "" : a.name), at = w => names.indexOf(Apps.of(w.appId).name); return [...all].sort((a, b) => at(a) - at(b)) }
+    readonly property var inOrder: { const names = every.map(a => a.folder ? "" : a.name), at = w => names.indexOf(Apps.of(w.appId).name); return [...all].sort((a, b) => at(a) - at(b) || all.indexOf(a) - all.indexOf(b)) }
 
     function inHyprland(window) { return Hyprland.toplevels.values.find(t => t.wayland === window) ?? null }
     function isAway(window: var): bool { return inHyprland(window)?.workspace?.name === "special:away" }
@@ -51,7 +51,7 @@ Singleton {
     function showDesktop(): void {
         Desk.close();
         Desk.leaveView("");
-        const up = all.filter(w => !isAway(w));
+        const up = all.filter(w => !isAway(w) && Spaces.shown(w));
         if (up.length) {
             hiddenByDesktop = up;
             up.forEach(away);

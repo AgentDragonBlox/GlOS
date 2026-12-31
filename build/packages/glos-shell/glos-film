@@ -1,0 +1,49 @@
+#!/bin/bash
+# Records a piece of the screen as a film, until it is told to stop (TERM or INT).
+#   glos-film X Y WIDTH HEIGHT SOUND VOICE     SOUND and VOICE: 1 or 0, what the computer plays and the microphone
+# It says "file PATH" when it begins, and at the end "saved PATH", "full PATH" (the disk had no room left) or "failed WORDS".
+export PATH=/usr/bin LC_ALL=C.UTF-8
+for n in "$@"; do [[ $n =~ ^-?[0-9]{1,5}$ ]] || exit 2; done
+(($# == 6)) || exit 2
+where=$(xdg-user-dir VIDEOS 2>/dev/null); [[ -n $where && $where != "$HOME" ]] || where=$HOME/Videos
+where+=/Recordings
+mkdir -p "$where" || { echo "failed The Videos folder cannot be written to."; exit 1; }
+room() { df -B1M --output=avail "$where" | tail -1; }
+(($(room) > 500)) || { echo "failed There is too little room left on the disk."; exit 1; }
+file="$where/Recording $(date '+%F %H.%M.%S').mp4"
+
+parts=() # what was added to the sound system, to mix the two
+undo() { local p; for p in "${parts[@]}"; do pactl unload-module "$p" 2>/dev/null; done; parts=(); }
+trap undo EXIT
+hear=()
+plays=$(pactl get-default-sink 2>/dev/null).monitor
+if [[ $5 == 1 && $6 == 1 ]]; then
+	parts+=("$(pactl load-module module-null-sink sink_name=glos_film sink_properties=device.description=Recording)")
+	parts+=("$(pactl load-module module-loopback source="$plays" sink=glos_film latency_msec=40)" "$(pactl load-module module-loopback source=@DEFAULT_SOURCE@ sink=glos_film latency_msec=40)")
+	hear=(--audio=glos_film.monitor)
+elif [[ $5 == 1 ]]; then hear=(--audio="$plays")
+elif [[ $6 == 1 ]]; then hear=(--audio="$(pactl get-default-source)")
+fi
+((${#hear[@]} == 0)) || hear+=(-C aac)
+
+# The graphics chip does the work where it can. Otherwise the processor, at half the pictures.
+how=(-c libx264 -p preset=superfast -p crf=21 -x yuv420p -r 30 -F "crop=trunc(iw/2)*2:trunc(ih/2)*2")
+for card in /dev/dri/renderD*; do
+	timeout 4 ffmpeg -v quiet -vaapi_device "$card" -f lavfi -i color=black:s=640x360 -frames:v 2 -vf format=nv12,hwupload -c:v h264_vaapi -f null - </dev/null 2>/dev/null || continue
+	how=(-c h264_vaapi -d "$card" -p qp=22 -r 60 -F "scale_vaapi=w=trunc(iw/2)*2:h=trunc(ih/2)*2:format=nv12")
+	break
+done
+
+wf-recorder "${how[@]}" "${hear[@]}" -g "$1,$2 $3x$4" -y -f "$file" &>"${XDG_RUNTIME_DIR:-/tmp}/glos-film.log" </dev/null &
+it=$!
+end=saved
+stop=
+trap 'stop=1; kill -INT "$it" 2>/dev/null' TERM INT
+echo "file $file"
+while [[ -z $stop ]] && kill -0 "$it" 2>/dev/null; do
+	sleep 2 & nap=$!; wait $nap; [[ -z $stop ]] || { kill $nap; break; }
+	if (($(room) < 200)); then end=full; kill -INT "$it" 2>/dev/null; fi
+done
+wait "$it"
+if [[ -s $file ]] && ffprobe -v error -show_entries format=duration "$file" &>/dev/null; then echo "$end $file"
+else rm -f "$file"; echo "failed The recording could not be made."; exit 1; fi

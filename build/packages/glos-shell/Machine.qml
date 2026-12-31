@@ -38,6 +38,13 @@ Singleton {
     function setDeaf(on: bool): void { for (const e of ears) e.audio.muted = on }
     function nameOf(node: var): string { return node?.nickname || node?.description || node?.name || "" }
 
+    // The maker's name says little: what it is, unless there are two of a kind.
+    function plain(node: var): string {
+        const said = (node?.name ?? "") + (node?.description ?? "");
+        if ((node?.name ?? "").startsWith("bluez") || speakers.length > 2) return nameOf(node);
+        return /head|buds/i.test(said) ? "Headphones" : /hdmi|displayport/i.test(said) ? "Screen" : "Speakers";
+    }
+
     // ---- Internet
     readonly property var wifi: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null
     readonly property var cable: Networking.devices.values.find(d => d.type === DeviceType.Wired && d.connected) ?? null

@@ -1,5 +1,6 @@
 #include "load.h"
 #include "picker.h"
+#include "scanner.h"
 #include "still.h"
 #include "winapps.h"
 #include <QGuiApplication>
@@ -28,6 +29,8 @@ int main(int argc, char **argv) {
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.addImageProvider(QStringLiteral("app"), new AppArt);
     engine.addImageProvider(QStringLiteral("still"), new Stills);
+    engine.addImageProvider(QStringLiteral("sheet"), new Stills(true));
+    engine.addImageProvider(QStringLiteral("scan"), new ScanPicture);
     if (page == u"picker") {
         app.setQuitOnLastWindowClosed(false);
         return (new Picker(&engine))->start() ? app.exec() : 1;

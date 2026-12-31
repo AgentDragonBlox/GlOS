@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Print
+Comment=Print documents and pictures
+Exec=glos-print %F
+Icon=/usr/share/glos/shell/icons/set-printer.png
+Categories=Utility;
+StartupWMClass=glos-print
+NoDisplay=true
+MimeType=application/pdf;image/jpeg;image/png;image/webp;image/heic;image/avif;image/svg+xml;text/plain;

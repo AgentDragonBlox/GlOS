@@ -1,0 +1,57 @@
+#!/usr/bin/python3 -I
+"""Updates for the firmware of the computer and what is plugged in, through fwupd. One line of JSON.
+  look           asks the makers' store and says { all: [{ id, name, now, next, words, restart }] } or { failed }
+  install ID     { ok, restart } or { failed }
+  screens        the screens that can show HDR: { hdr: [names] }
+"""
+import glob, json, os, re, subprocess, sys
+
+def say(**what):
+    print(json.dumps(what, ensure_ascii=False), flush=True)
+def run(*args):
+    out = subprocess.run(["fwupdmgr", *args, "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C.UTF-8"})
+    try: got = json.loads(out.stdout or "{}")
+    except ValueError: got = {}
+    return out.returncode, got, (got.get("Error") or {}).get("Message") or out.stderr.strip().split("\n")[-1]
+def plain(text):
+    text = re.sub(r"<li>", " ", text or ""); text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= 160 else text[:157].rsplit(" ", 1)[0] + "\u2026"
+def hdr(edid):  # does this screen say that it knows the bright curve of HDR10?
+    for at in range(128, len(edid), 128):
+        b = edid[at:at + 128]
+        if len(b) < 128 or b[0] != 2: continue
+        i, end = 4, min(b[2], 127)
+        while i < end:
+            kind, long = b[i] >> 5, b[i] & 31
+            if kind == 7 and long >= 2 and b[i + 1] == 6 and b[i + 2] & 4: return True
+            i += long + 1
+    return False
+
+what = sys.argv[1:]
+if what == ["look"]:
+    code, _, words = run("refresh", "--force")
+    if code not in (0, 2): sys.exit(say(failed="The makers' store could not be reached."))
+    code, got, words = run("get-updates")
+    all = []
+    for d in got.get("Devices", []):
+        new = (d.get("Releases") or [{}])[0]
+        if d.get("Plugin", "").startswith("uefi_") and d["Plugin"] != "uefi_capsule":  # what Secure Boot trusts. Windows locks its drive to that.
+            all.append({"id": d["DeviceId"], "name": "Secure Boot, " + d.get("Name", "").replace("UEFI ", ""), "now": d.get("Version", ""), "next": new.get("Version", ""), "words": "If Windows is here too, have its BitLocker recovery key at hand.", "restart": True})
+            continue
+        all.append({"id": d["DeviceId"], "name": d.get("Name") or "This computer", "now": d.get("Version", ""), "next": new.get("Version", ""), "words": plain(new.get("Summary") or new.get("Description")), "restart": "needs-reboot" in d.get("Flags", [])})
+    say(all=all)
+elif len(what) == 2 and what[0] == "install" and re.fullmatch(r"[0-9a-f]{40}", what[1]):
+    code, got, words = run("update", what[1], "-y", "--no-reboot-check")
+    if code in (0, 2): say(ok=True)
+    elif re.search(r"AC|battery", words): say(failed="Plug in the charger first.")
+    elif re.search(r"[Aa]uth|not authorized", words): say(failed="")
+    else: say(failed=words or "It did not work. Nothing was changed.")
+elif what == ["screens"]:
+    names = []
+    for f in glob.glob("/sys/class/drm/card*-*/edid"):
+        try:
+            if hdr(open(f, "rb").read()): names.append(re.sub(r"^card\d+-", "", f.split("/")[-2]))
+        except OSError: pass
+    say(hdr=names)
+else: sys.exit(__doc__)

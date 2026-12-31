@@ -1,7 +1,7 @@
 import GlOS
 import QtQuick
 
-// A page of the Control Centre behind one of its tiles: a way back, a switch, and a list on the light panel.
+// A page of the Control Centre behind one of its tiles: a way back, a switch, and a list.
 Item {
     id: page
 
@@ -54,11 +54,10 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
         }
-        Ink {
+        Words {
             anchors { fill: parent; margins: 24 }
             visible: list.count === 0
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
+            align: Text.AlignHCenter
             text: page.empty
         }
     }

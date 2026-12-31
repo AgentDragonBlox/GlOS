@@ -1,29 +1,24 @@
 # Installs GlOS from a USB stick. Only the system on the stick has this package.
 
 pkgname=glos-installer
-pkgver=0.2.0
-pkgrel=16
+pkgver=0.4.1
+pkgrel=1
 pkgdesc='The GlOS installer'
 arch=(any)
 license=(GPL-3.0-or-later)
-depends=(glos-shell glos-ui bash sudo arch-install-scripts squashfs-tools gptfdisk parted dosfstools btrfs-progs efibootmgr util-linux tzdata)
-makedepends=(librsvg qt6-shadertools)
+depends=('glos-shell>=0.24.0' 'glos-ui>=0.12.0' bash sudo arch-install-scripts squashfs-tools gptfdisk parted dosfstools btrfs-progs efibootmgr util-linux tzdata)
+makedepends=(librsvg)
 options=(!debug)
-source=(installer.qml Plan.qml Install{Window,Screen,Page,Dot,Tube,List,Globe,Net,Keys,Disk,You,Look,Check,Run}.qml glos-install glos-installer glos-installer.desktop name.svg mark.svg
-	globe.frag globe-land.png globe-ids.png globe-ids.txt globe-more.json)
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
-
-build() {
-	/usr/lib/qt6/bin/qsb --qt6 -b -O -o globe.frag.qsb globe.frag
-}
+source=(installer.qml Plan.qml Install{Window,Card,Screen,Page,Dot,Tube,List,Net,Keys,Disk,You,Look,Check,Run}.qml glos-install glos-installer glos-installer.desktop name.svg mark.svg face-blue.svg)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
 
 package() {
 	# It lives next to the desktop because both work from the same parts.
 	install -Dm644 *.qml -t "$pkgdir/usr/share/glos/shell/"
 	install -d "$pkgdir/usr/share/glos/shell/icons"
 	rsvg-convert -w 864 -o "$pkgdir/usr/share/glos/shell/icons/install-name.png" name.svg
+	rsvg-convert -w 320 -o "$pkgdir/usr/share/glos/shell/icons/install-face.png" face-blue.svg # as the one of glos-shell, without its frame
 	rsvg-convert -w 320 -o "$pkgdir/usr/share/glos/shell/icons/install-mark.png" mark.svg
-	install -Dm644 globe.frag.qsb globe-land.png globe-ids.png globe-ids.txt globe-more.json -t "$pkgdir/usr/share/glos/shell/globe/" # the map: see globe-map.py
 	install -Dm644 mark.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/glos-installer.svg"
 	install -Dm755 glos-install -t "$pkgdir/usr/lib/glos/"
 	install -Dm755 glos-installer -t "$pkgdir/usr/bin/"

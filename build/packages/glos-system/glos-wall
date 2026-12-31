@@ -1,0 +1,73 @@
+#!/bin/bash
+# The firewall: nobody on the network reaches this computer unless it asked them first, or its owner let them in.
+# It keeps to a table of its own, so what other programs set up stays as it is.
+#   apply                    sets it up as chosen (glos-wall.service, before the network)
+#   on, off
+#   open PORT/KIND NAME      lets others reach that port, for the app of that name. PORT may be 1716-1764, KIND tcp, udp or any
+#   close PORT/KIND
+#   list                     for whoever is signed in: "on" or "off", then what is open
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C.UTF-8
+file=/etc/glos/wall # lines: "off", or "open PORT/KIND NAME"
+fail() { echo "$1" >&2; exit 2; }
+port() {
+	[[ $1 =~ ^([0-9]{1,5})(-([0-9]{1,5}))?/(tcp|udp|any)$ ]] && ((10#${BASH_REMATCH[1]} > 0 && 10#${BASH_REMATCH[1]} < 65536 && 10#${BASH_REMATCH[3]:-1} < 65536 && 10#${BASH_REMATCH[3]:-99999} >= 10#${BASH_REMATCH[1]})) || fail "That is not a port"
+}
+lines() { cat $file 2>/dev/null || true; }
+write() { mkdir -p /etc/glos; cat >$file.new; chmod 644 $file.new; mv $file.new $file; }
+apply() {
+	if lines | grep -qx off; then nft destroy table inet glos; return; fi
+	local what name openings=
+	while read -r _ what name; do
+		[[ $what =~ ^[0-9]+(-[0-9]+)?/(tcp|udp|any)$ ]] || continue
+		[[ $what == */udp ]] || openings+="		tcp dport ${what%/*} accept"$'\n'
+		[[ $what == */tcp ]] || openings+="		udp dport ${what%/*} accept"$'\n'
+	done < <(lines | grep '^open ' || true)
+	nft -f - <<-RULES
+		destroy table inet glos
+		table inet glos {
+			set home4 { type ipv4_addr; flags interval; elements = { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } }
+			chain input {
+				type filter hook input priority filter; policy drop;
+				ct state established,related accept
+				ct state invalid drop
+				iif lo accept
+				iifname { "virbr*", "docker*", "podman*", "waydroid*", "vmnet*", "ve-*", "vb-*" } accept
+				meta l4proto { icmp, ipv6-icmp, igmp } accept
+				ip6 saddr fe80::/10 udp dport 546 accept
+				udp dport { 53, 67 } accept
+				tcp dport 53 accept
+				udp dport 5353 accept
+				ip saddr @home4 udp sport { 137, 1900, 3702 } udp dport 32768-60999 accept
+				ip6 saddr fe80::/10 udp sport { 1900, 3702 } udp dport 32768-60999 accept
+		$openings
+				meta pkttype { broadcast, multicast } drop
+				tcp flags & (syn | ack) == syn limit rate 10/minute burst 5 packets log prefix "glos-knock " level info
+				meta l4proto udp limit rate 10/minute burst 5 packets log prefix "glos-knock " level info
+			}
+		}
+	RULES
+}
+
+case ${1:-} in
+list)
+	if lines | grep -qx off; then echo off; else echo on; fi
+	lines | sed -n 's/^open //p'
+	exit 0
+	;;
+esac
+((EUID == 0)) || fail "Only for root"
+case ${1:-} in
+apply) apply ;;
+on) lines | grep -vx off | write || write </dev/null; apply ;;
+off) { lines | grep -vx off || true; echo off; } | write; apply ;;
+open)
+	port "${2:-}"
+	name=${*:3}
+	[[ -n $name && ${#name} -le 60 && $name != *$'\n'* ]] || fail "That name cannot be used"
+	{ lines | grep -vE "^open ${2/any/(tcp|udp|any)} " || true; echo "open $2 $name"; } | write
+	apply
+	;;
+close) port "${2:-}"; { lines | grep -vE "^open ${2/any/(tcp|udp|any)} " || true; } | write; apply ;;
+*) fail "glos-wall apply | on | off | open PORT/KIND NAME | close PORT/KIND | list" ;;
+esac
