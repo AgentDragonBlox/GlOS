@@ -1,0 +1,86 @@
+/* GlOS: the window buttons in the tab row of Firefox. firefox-glos.cfg loads this, and sets glos-lights and glos-filled. */
+@-moz-document url("chrome://browser/content/browser.xhtml") {
+	:root { --glos-ink: #0d2b45; }
+	@media (prefers-color-scheme: dark) { :root { --glos-ink: #f2f8fd; } }
+
+	/* GlOS tells every app to leave its buttons out. These are ours, and as large as those on the glass frame. */
+	:root[customtitlebar] .titlebar-buttonbox-container { align-items: center !important; }
+	:root[customtitlebar] .titlebar-buttonbox {
+		appearance: none !important;
+		display: flex !important;
+		align-items: center !important;
+		box-sizing: border-box !important;
+		width: 102px !important;
+		height: 26px !important;
+		padding: 2px !important;
+		margin: 0 9px 0 8px !important;
+		border-radius: 13px !important;
+		background: light-dark(rgb(255 255 255 / .62), rgb(255 255 255 / .13)) !important;
+		box-shadow: inset 0 0 0 1px light-dark(rgb(255 255 255 / .95), rgb(255 255 255 / .2)), 0 1px 5px light-dark(rgb(0 30 80 / .22), rgb(0 0 0 / .4)) !important;
+	}
+	:root[customtitlebar] .titlebar-button {
+		appearance: none !important;
+		display: flex !important;
+		order: 0 !important;
+		align-items: center !important;
+		justify-content: center !important;
+		box-sizing: border-box !important;
+		width: 30px !important;
+		height: 22px !important;
+		padding: 0 !important;
+		margin: 0 1px 0 0 !important;
+		border-radius: 11px !important;
+		background: transparent !important;
+	}
+	:root[customtitlebar] .titlebar-button.titlebar-max { display: none !important; } /* Firefox believes that it fills the screen, so the other one is always used */
+	:root[customtitlebar] .titlebar-button.titlebar-close { width: 36px !important; margin: 0 !important; }
+	:root[customtitlebar] .titlebar-button > .toolbarbutton-icon {
+		appearance: none !important;
+		display: block !important;
+		width: 10px !important;
+		height: 10px !important;
+		padding: 0 !important;
+		margin: 0 !important;
+		opacity: 1 !important;
+		list-style-image: none !important;
+		background: var(--glos-ink) !important;
+		box-shadow: none !important;
+		mask: var(--sign) center / 10px no-repeat !important;
+	}
+	:root[customtitlebar] .titlebar-button:hover { background: var(--glow) !important; box-shadow: 0 0 10px 1px var(--glow) !important; --glos-ink: #0d2b45; }
+	:root[customtitlebar] .titlebar-button:hover:active { filter: brightness(.9) !important; }
+	.titlebar-button.titlebar-min { --glow: #8fdcff; --sign: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 12%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M1 9h10%22/%3E%3C/svg%3E'); }
+	.titlebar-button.titlebar-restore { --glow: #a6ee8c; --sign: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 12%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.8%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Crect x=%221.5%22 y=%221.5%22 width=%229%22 height=%229%22 rx=%222.5%22/%3E%3C/svg%3E'); }
+	:root[glos-filled] .titlebar-button.titlebar-restore { --sign: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 12%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.8%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M3.500 3V1.500h7v7H9%22/%3E%3Crect x=%221.5%22 y=%223.5%22 width=%227%22 height=%227%22/%3E%3C/svg%3E'); }
+	.titlebar-button.titlebar-close { --glow: #ff6a55; --sign: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 12%22 fill=%22none%22 stroke=%22black%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M2 2l8 8M10 2l-8 8%22/%3E%3C/svg%3E'); }
+	:root[customtitlebar] .titlebar-button.titlebar-close:hover { --glos-ink: white; }
+
+	/* The other way they can look: lights, whose signs show when the pointer is there. */
+	:root[customtitlebar][glos-lights] .titlebar-buttonbox { width: 72px !important; height: 30px !important; padding: 0 !important; background: none !important; box-shadow: none !important; }
+	:root[customtitlebar][glos-lights] .titlebar-button {
+		position: relative !important;
+		width: 24px !important;
+		height: 30px !important;
+		margin: 0 !important;
+		box-shadow: none !important;
+		background: none !important;
+	}
+	:root[customtitlebar][glos-lights] .titlebar-button::before {
+		content: "";
+		position: absolute;
+		inset: 8px 5px;
+		border-radius: 7px;
+		background: radial-gradient(9px 5px at 50% 2px, rgb(255 255 255 / .55), transparent), var(--light);
+		box-shadow: inset 0 0 0 .6px rgb(0 0 0 / .17), 0 1px 1.5px rgb(0 20 60 / .18);
+	}
+	:root[customtitlebar][glos-lights] .titlebar-button > .toolbarbutton-icon { position: relative !important; }
+	:root[customtitlebar][glos-lights] .titlebar-buttonbox:not(:hover) .toolbarbutton-icon { opacity: 0 !important; }
+	:root[customtitlebar][glos-lights] .titlebar-button.titlebar-min { --light: #febc2e; --glos-ink: #7a4700; --sign: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 12%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.9%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M2 6h8%22/%3E%3C/svg%3E'); }
+	:root[customtitlebar][glos-lights] .titlebar-button.titlebar-restore { --light: #28c840; --glos-ink: #0a5614; --sign: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 12%22 fill=%22black%22%3E%3Cpath d=%22M2.600 2.600h4.700L2.600 7.300zM9.400 9.400H4.700L9.400 4.700z%22/%3E%3C/svg%3E'); }
+	:root[customtitlebar][glos-lights][glos-filled] .titlebar-button.titlebar-restore { --sign: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 12%22 fill=%22black%22%3E%3Cpath d=%22M5.500 5.500H1.700L5.500 1.700zM6.500 6.500h3.800L6.500 10.300z%22/%3E%3C/svg%3E'); }
+	:root[customtitlebar][glos-lights] .titlebar-button.titlebar-close { --light: #ff5f57; --glos-ink: #7d0c08; --sign: url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 12 12%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.9%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M2.900 2.900l6.200 6.200M9.100 2.900l-6.200 6.200%22/%3E%3C/svg%3E'); }
+	:root[customtitlebar][glos-lights]:-moz-window-inactive .titlebar-buttonbox:not(:hover) .titlebar-button { --light: light-dark(rgb(0 40 80 / .2), rgb(255 255 255 / .25)); }
+
+	/* Room to take hold of the window, also when the row is full of tabs. */
+	:root[customtitlebar] .titlebar-spacer[type="post-tabs"] { display: flex !important; width: 24px !important; }
+}

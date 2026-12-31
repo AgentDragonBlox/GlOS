@@ -1,0 +1,453 @@
+#!/bin/bash
+# The disk as volumes: C is GlOS, D to Z are parts of the same disk that people made for themselves.
+#   list                        what there is, as JSON. Anyone may ask.
+#   open                        at every start: brings the volumes to /mnt/D and so on, and the store apps from where they are kept
+#   make MARK FROM SIZE NAME    a new volume of SIZE bytes: out of C and the free room behind it, or out of the free piece that begins at byte FROM
+#   size MARK LETTER SIZE       smaller, or larger into the free room right behind it
+#   name MARK LETTER NAME
+#   remove MARK LETTER          with everything on it
+#   apps LETTER                 keeps the apps from the App store there
+#   steam [LETTER]              keeps this person's Steam games there; without a letter, says where they are. Not for the administrator.
+# MARK is what list said, so nothing happens when the disk is no longer what the person saw. Says "doing WORD", "at N" and "done".
+# A volume is known by the name of its part, GlOS-D, on the disk that GlOS itself is on. Nothing about it is written down in the
+# system, so it is also there after going back to an earlier version, or after GlOS was replaced by a new one.
+# Every other part of the disk is compared before and after each change.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C.UTF-8
+umask 022
+MB=$((1024 ** 2)) GB=$((1000 ** 3))
+LEAST_C=$((30 * GB)) # the installer replaces a GlOS only when it has this much
+LEAST=$((5 * GB))
+OPTIONS=noatime,compress=zstd:3,nosuid,nodev
+store=/var/lib/flatpak
+log=/var/log/glos-volumes.log
+flag=/var/lib/glos/apps-moving
+exec 3>&1 4>&2
+say() { echo "$1" >&3 || true; [[ /dev/fd/1 -ef /dev/fd/3 ]] || echo "== $1"; } 2>/dev/null
+fail() { echo "$1" >&4 || true; [[ ! /dev/fd/2 -ef /dev/fd/4 ]] && echo "!! $1" >&2; exit 2; } 2>/dev/null
+clean() { tr -d '\000-\037\177"\\/' <<<"$1" | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-24; }
+
+# ---- What there is. Each piece of the disk is one line of these, in the order they lie there; from and to are bytes.
+declare -a node num from to id kind label
+root= disk= total=0
+scan() {
+	local line at i first=$MB
+	declare -A had=()
+	node=() num=() from=() to=() id=() kind=() label=()
+	root=$(findmnt -no SOURCE /) root=${root%%\[*}
+	[[ $(findmnt -no FSTYPE /) == btrfs && $root == /dev/* && $(lsblk -dnro TYPE "$root") == part ]] || return 1
+	disk=$(lsblk -dnro PKNAME "$root")
+	[[ -n $disk && $(lsblk -dnro PTTYPE "/dev/$disk") == gpt ]] || return 1
+	[[ $(ls "/sys/fs/btrfs/$(findmnt -no UUID /)/devices" | wc -l) == 1 ]] || return 1
+	total=$(($(<"/sys/block/$disk/size") * 512))
+	add() { node+=("$1") num+=("$2") from+=("$3") to+=("$4") id+=("$5") kind+=("$6") label+=("$7"); }
+	while IFS= read -r line; do
+		[[ $line =~ ^NAME=\"([^\"]*)\"\ PARTTYPE=\"([^\"]*)\"\ PARTUUID=\"([^\"]*)\"\ PARTLABEL=\"([^\"]*)\"\ LABEL=\"([^\"]*)\"$ ]] || return 1
+		local name=${BASH_REMATCH[1]} type=${BASH_REMATCH[2],,} uuid=${BASH_REMATCH[3],,} part=${BASH_REMATCH[4]} title=${BASH_REMATCH[5]} what=other
+		[[ -e /sys/block/$disk/$name/start ]] || continue
+		at=$(($(<"/sys/block/$disk/$name/start") * 512))
+		((first < at)) && ((at / MB * MB - (first + MB - 1) / MB * MB >= MB)) && add "" 0 $(((first + MB - 1) / MB * MB)) $((at / MB * MB)) "" free ""
+		if [[ /dev/$name == "$root" ]]; then what=C title=GlOS
+		elif [[ $part =~ ^GlOS-([D-Z])$ && $type == 0fc63daf-8483-4772-8e79-3d69d8477de4 && -z ${had[$part]:-} ]]; then what=${BASH_REMATCH[1]} had[$part]=1; fi
+		first=$((at + $(<"/sys/block/$disk/$name/size") * 512))
+		add "$name" "$(<"/sys/block/$disk/$name/partition")" "$at" "$first" "$uuid" "$what" "$(clean "$(printf '%b' "$title")")"
+	done < <(lsblk -nP -x START -o NAME,PARTTYPE,PARTUUID,PARTLABEL,LABEL "/dev/$disk" | grep -v "^NAME=\"$disk\" ")
+	at=$(((total - MB) / MB * MB)) first=$(((first + MB - 1) / MB * MB)) # the table has a second copy in the last bit
+	((at - first < MB)) || add "" 0 "$first" "$at" "" free ""
+	mark=$(for i in "${!node[@]}"; do echo "$disk $total ${node[i]} ${num[i]} ${from[i]} ${to[i]} ${id[i]} ${kind[i]}"; done | sha256sum | cut -c1-24)
+}
+which_one() { # letter: its place in the lists
+	local i
+	for i in "${!kind[@]}"; do [[ ${kind[i]} != "$1" ]] || { echo "$i"; return; }; done
+	return 1
+}
+where() { [[ $1 == C ]] && echo / || echo "/mnt/$1"; }
+here() { [[ $1 == C ]] || [[ $(findmnt -no SOURCE "/mnt/$1" 2>/dev/null | tail -1) == "/dev/${node[$(which_one "$1")]}[/@files]" ]]; }
+used() { stat -f -c '%S %b %f' "$(where "$1")" | awk '{ printf "%d", $1 * ($2 - $3) }'; }
+least() { # how small a volume can get: what is on it, and room to breathe
+	local i=$1 letter=${kind[$1]} size need floor=$LEAST spare=$GB
+	size=$((to[i] - from[i]))
+	[[ $letter != C ]] || floor=$LEAST_C spare=$((5 * GB))
+	need=$(used "$letter")
+	need=$((need + need / 20 + spare))
+	((need > floor)) || need=$floor
+	((need < size)) || need=$size
+	echo "$need"
+}
+behind() { local n=$(($1 + 1)); if [[ ${kind[n]:-} == free ]]; then echo "${to[n]}"; else echo "${to[$1]}"; fi; } # where it could end at most
+apps_at() { # the letter of the volume that the store apps are on
+	local from_node i
+	from_node=$(findmnt -no SOURCE "$store" 2>/dev/null | tail -1) from_node=${from_node%%\[*}
+	for i in "${!node[@]}"; do [[ -z ${node[i]} || /dev/${node[i]} != "$from_node" || ${kind[i]} != [C-Z] ]] || { echo "${kind[i]}"; return; }; done
+	echo C
+}
+list() {
+	local i size comma=
+	scan || { echo '{}'; return; }
+	printf '{"mark":"%s","apps":"%s","pieces":[' "$mark" "$(apps_at)"
+	for i in "${!kind[@]}"; do
+		size=$((to[i] - from[i]))
+		case ${kind[i]} in
+		free) ((size >= GB)) || continue; printf '%s{"kind":"free","from":%s,"size":%s}' "$comma" "${from[i]}" "$size" ;;
+		other) printf '%s{"kind":"other","size":%s}' "$comma" "$size" ;;
+		*)
+			if here "${kind[i]}"; then
+				printf '%s{"kind":"volume","letter":"%s","name":"%s","path":"%s","size":%s,"used":%s,"least":%s,"most":%s}' "$comma" "${kind[i]}" "${label[i]}" "$(where "${kind[i]}")" "$size" "$(used "${kind[i]}")" "$(least "$i")" $(($(behind "$i") - from[i]))
+			else
+				printf '%s{"kind":"volume","letter":"%s","name":"%s","path":"","size":%s,"used":0,"least":%s,"most":%s}' "$comma" "${kind[i]}" "${label[i]}" "$size" "$size" "$size"
+			fi ;;
+		esac
+		comma=,
+	done
+	echo ']}'
+}
+
+# ---- Opening them
+fs_bytes() { btrfs inspect-internal dump-super "$1" | awk '$1 == "dev_item.total_bytes" { print $2 }'; }
+bring() { # letter
+	local i at="/mnt/$1"
+	i=$(which_one "$1")
+	here "$1" || { mkdir -p "$at" && mount -t btrfs -o "subvol=@files,$OPTIONS" "/dev/${node[i]}" "$at"; }
+}
+fill() { # When the power went in the middle of making one larger, the rest is done here.
+	local i=$1 real
+	real=$(($(<"/sys/class/block/${node[i]}/size") * 512))
+	(($(fs_bytes "/dev/${node[i]}") + 4 * MB > real)) || btrfs filesystem resize max "$(where "${kind[i]}")"
+}
+bring_apps() {
+	local i
+	[[ $(findmnt -no FSTYPE "$store" 2>/dev/null | tail -1) == btrfs && $(apps_at) == C ]] || return 0
+	for i in "${!kind[@]}"; do
+		[[ ${kind[i]} == [D-Z] ]] || continue
+		! mount -t btrfs -o "subvol=@apps,$OPTIONS" "/dev/${node[i]}" "$store" 2>/dev/null || return 0
+	done
+}
+sweep() { # half of the apps, from a move during which the power went
+	local i half top=/run/glos/sweep
+	[[ -e $flag ]] || return 0
+	for i in "${!kind[@]}"; do
+		[[ ${kind[i]} == [C-Z] ]] && mkdir -p $top && mount -o subvolid=5 "/dev/${node[i]}" $top 2>/dev/null || continue
+		for half in $top/@apps.copy $top/@apps.new; do [[ ! -d $half ]] || btrfs -q subvolume delete "$half" || true; done
+		umount $top
+	done
+	rm -f "$flag"
+}
+open() { # one that cannot be opened never keeps the others, or GlOS, from starting
+	local i
+	scan || return 0
+	for i in "${!kind[@]}"; do
+		[[ ${kind[i]} != [D-Z] ]] || bring "${kind[i]}" || { echo "Volume ${kind[i]} could not be opened" >&2; continue; }
+		[[ ${kind[i]} != [C-Z] ]] || fill "$i" || true
+	done
+	bring_apps || true
+	sweep || true
+}
+
+# ---- Changing the table of the disk
+parts() { sfdisk -d "/dev/$disk" 2>/dev/null | grep '^/dev/' || true; }
+others() { parts | grep -vi "uuid=$1" || true; } # all but the one that is meant to change
+unit() { cat "/sys/block/$disk/queue/logical_block_size"; }
+known() { # tells the kernel about this part, which may be in use, and looks whether it has understood
+	local n=$1 a=$2 b=$3 try name
+	partx -u --nr "$n" "/dev/$disk" || true
+	name=$disk; [[ $disk != *[0-9] ]] || name=${disk}p
+	for try in {1..40}; do
+		[[ ! -e /sys/block/$disk/$name$n/start || $(($(<"/sys/block/$disk/$name$n/start") * 512)) != "$a" || $(($(<"/sys/block/$disk/$name$n/size") * 512)) != $((b - a)) ]] || return 0
+		((try % 10)) || partx -u --nr "$n" "/dev/$disk" || true
+		sleep 0.1
+	done
+	return 1
+}
+write() { # number, from, to, its own name, and for a new one the rest of the line
+	local n=$1 a=$2 b=$3 uuid=$4 rest=${5:-} unit before
+	unit=$(unit) before=$(others "$uuid")
+	echo "start=$((a / unit)), size=$(((b - a) / unit))$rest" | sfdisk -q --no-reread --no-tell-kernel --lock=yes -N "$n" "/dev/$disk" || return 1
+	[[ $(others "$uuid") == "$before" ]] || { echo "the other parts changed"; return 1; }
+	known "$n" "$a" "$b"
+}
+ready() { # looks at everything once more and keeps the table as it was
+	[[ $(sfdisk -d "/dev/$disk" | awk -F': ' '$1 == "label" { print $2 }') == gpt ]] || fail "This disk cannot be divided by GlOS"
+	sfdisk --verify "/dev/$disk" || fail "The table of this disk has a mistake in it, so GlOS leaves it alone"
+	mkdir -p /var/lib/glos
+	sfdisk -d "/dev/$disk" >/var/lib/glos/disk-before.new && mv /var/lib/glos/disk-before.new /var/lib/glos/disk-before
+	date; parts
+}
+smaller() { # place in the lists, its new end. First what is on it moves together, then the part is cut.
+	local i=$1 end=$2 at want
+	at=$(where "${kind[i]}") want=$((end - from[i]))
+	btrfs filesystem resize $((want - 16 * MB)) "$at" ||
+		{ btrfs balance start -dusage=70 -musage=50 "$at" && btrfs filesystem resize $((want - 16 * MB)) "$at"; } ||
+		{ btrfs filesystem resize max "$at"; return 1; }
+	btrfs filesystem sync "$at"
+	(($(fs_bytes "/dev/${node[i]}") <= want)) || return 1
+	if write "${num[i]}" "${from[i]}" "$end" "${id[i]}"; then btrfs filesystem resize max "$at"; return; fi
+	# Still the old part: back to what it was, but only when the table and the kernel agree about that.
+	if write "${num[i]}" "${from[i]}" "${to[i]}" "${id[i]}"; then btrfs filesystem resize max "$at"; fi
+	return 1
+}
+larger() {
+	local i=$1 end=$2
+	write "${num[i]}" "${from[i]}" "$end" "${id[i]}" || { write "${num[i]}" "${from[i]}" "${to[i]}" "${id[i]}"; return 1; }
+	btrfs filesystem resize max "$(where "${kind[i]}")"
+}
+settle() { udevadm trigger --settle "/dev/$1" 2>/dev/null || udevadm settle -t 5 || true; } # so that Files hears about it
+
+# ---- What people ask for
+begin() { # mark
+	((EUID == 0)) || fail "Only the owner of the computer can do this"
+	exec 9>/run/glos-volumes.lock
+	flock -n 9 || fail "The disk is being changed already. Wait until that is done."
+	scan || fail "This is not a GlOS that can change its disk"
+	[[ -z ${1:-} || $1 == "$mark" ]] || fail "The disk has changed since. Look again."
+	trap '' PIPE HUP INT TERM # a window that is closed does not stop it halfway
+	exec >>"$log" 2>&1
+}
+number() { [[ $1 =~ ^[0-9]{1,16}$ ]] || fail "That is not a size"; }
+make() {
+	local want=$2 size=$3 name i c= a b n letter uuid part top=/run/glos/new-volume was who=${PKEXEC_UID:-0}
+	number "$size"
+	name=$(clean "$4"); [[ -n $name ]] || name=Volume
+	begin "$1"; ready
+	((size >= LEAST)) || fail "A volume needs at least 5 GB"
+	if [[ $want == C ]]; then
+		c=$(which_one C)
+		b=$(behind "$c") a=$(((b - size) / MB * MB))
+		((a - from[c] >= $(least "$c"))) || fail "There is not that much room"
+	else
+		number "$want"
+		for i in "${!kind[@]}"; do [[ ${kind[i]} != free || ${from[i]} != "$want" ]] || break; done
+		[[ ${kind[i]} == free && ${from[i]} == "$want" ]] || fail "That room is not free any more"
+		b=${to[i]} a=$(((b - size) / MB * MB))
+		((a >= from[i])) || fail "There is not that much room"
+		((a - from[i] >= GB)) || a=${from[i]} # no crumbs
+	fi
+	for letter in {D..Z} -; do
+		[[ $letter != - ]] || fail "There are no letters left"
+		! sfdisk -d "/dev/$disk" | grep "name=\"GlOS-$letter\"" >/dev/null || continue
+		! mountpoint -q "/mnt/$letter" && { [[ ! -e /mnt/$letter ]] || [[ -d /mnt/$letter && -z $(ls -A "/mnt/$letter") ]]; } || continue
+		break
+	done
+	for ((n = 1; n < 128; n++)); do ! parts | grep -E "^/dev/${disk}p?$n " >/dev/null || continue; break; done
+	uuid=$(uuidgen)
+	echo "make $letter: part $n, $a to $b, $name"
+	was=
+	if [[ -n $c ]] && ((a < to[c])); then
+		say "doing shrink"
+		was=${to[c]}
+		smaller "$c" "$a" || fail "The files on GlOS could not be moved together. Nothing was changed. Try a smaller volume."
+		to[c]=$a
+	fi
+	say "doing make"
+	part=/dev/$disk; [[ $disk != *[0-9] ]] || part+=p
+	part+=$n
+	undo() {
+		umount "$top" 2>/dev/null
+		if parts | grep -i "uuid=$uuid" >/dev/null; then sfdisk -q --no-reread --no-tell-kernel --lock=yes --delete "/dev/$disk" "$n"; partx -d --nr "$n" "/dev/$disk" 2>/dev/null; fi
+		[[ -z $was ]] || larger "$c" "$was"
+		fail "The volume could not be made. Everything is as it was."
+	}
+	write "$n" "$a" "$b" "$uuid" ", type=0FC63DAF-8483-4772-8E79-3D69D8477DE4, uuid=$uuid, name=\"GlOS-$letter\"" || undo
+	settle "${part#/dev/}"
+	[[ -b $part && $(lsblk -dnro PARTUUID "$part") == "$uuid" && -z $(lsblk -dnro MOUNTPOINTS "$part") ]] || undo
+	mkfs.btrfs -qf -L "$name" "$part" || undo
+	{ mkdir -p "$top" && mount "$part" "$top" && btrfs -q subvolume create "$top/@files"; } || undo
+	# Everyone at this computer may put things there, and only take away their own.
+	{ chown "$who:$(id -g "$who")" "$top/@files" && chmod 1777 "$top/@files" && umount "$top"; } || undo
+	settle "${part#/dev/}"
+	{ scan && bring "$letter"; } || undo
+	parts
+	say "done $letter"
+}
+size() {
+	local letter=$2 want=$3 i end now
+	number "$want"
+	begin "$1"; ready
+	[[ $letter == [C-Z] ]] && i=$(which_one "$letter") && here "$letter" || fail "That volume is not there any more"
+	now=$((to[i] - from[i]))
+	((want >= $(least "$i"))) || fail "What is on this volume needs more room than that"
+	end=$(((from[i] + want) / MB * MB))
+	((end <= $(behind "$i"))) || fail "There is not that much free room behind it"
+	(($(behind "$i") - end >= GB || end < to[i])) || end=$(behind "$i")
+	echo "size $letter: $now to $((end - from[i]))"
+	if ((end < to[i])); then
+		say "doing shrink"
+		smaller "$i" "$end" || fail "The files on it could not be moved together. Nothing was changed. Try a little larger."
+	elif ((end > to[i])); then
+		say "doing grow"
+		larger "$i" "$end" || fail "It could not be made larger. Nothing was changed."
+	fi
+	settle "${node[i]}"
+	parts
+	say "done $letter"
+}
+name() {
+	local letter=$2 i name
+	name=$(clean "$3")
+	begin "$1"
+	[[ $letter == [D-Z] ]] && i=$(which_one "$letter") && here "$letter" || fail "That volume is not there any more"
+	[[ -n $name ]] || fail "A volume needs a name"
+	btrfs filesystem label "/mnt/$letter" "$name" || fail "The name could not be changed"
+	btrfs filesystem sync "/mnt/$letter"
+	settle "${node[i]}"
+	say "done $letter"
+}
+remove() {
+	local letter=$2 i before link person
+	begin "$1"; ready
+	[[ $letter == [D-Z] ]] && i=$(which_one "$letter") || fail "That volume is not there any more"
+	[[ $(apps_at) != "$letter" ]] || fail "Your store apps are kept on it. Move them first, in Settings, Apps."
+	while IFS=: read -r person _ _ _ _ link _; do
+		link=$(readlink "$link/.local/share/Steam/steamapps" 2>/dev/null) || continue
+		[[ $link != "/mnt/$letter/"* ]] || fail "The Steam games of $person are kept on it. Move them first, in Settings, Apps."
+	done < <(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000')
+	echo "remove $letter: part ${num[i]}"
+	say "doing remove"
+	if here "$letter"; then umount "/mnt/$letter" || fail "Something on it is still open. Close it and try again."; fi
+	[[ -z $(lsblk -dnro MOUNTPOINTS "/dev/${node[i]}") ]] || { bring "$letter"; fail "Something on it is still open. Close it and try again."; }
+	before=$(others "${id[i]}")
+	parts | grep -E "^/dev/${node[i]} .*uuid=${id[i]},.*name=\"GlOS-$letter\"" -i >/dev/null || { bring "$letter"; fail "The disk has changed since. Look again."; }
+	sfdisk -q --no-reread --no-tell-kernel --lock=yes --delete "/dev/$disk" "${num[i]}" || { bring "$letter"; fail "It could not be removed. Nothing was changed."; }
+	[[ ! -e /sys/block/$disk/${node[i]} ]] || partx -d --nr "${num[i]}" "/dev/$disk" || true
+	[[ $(parts) == "$before" ]] || fail "The disk looks different from what was expected. Restart before changing anything else."
+	rmdir "/mnt/$letter" || true
+	settle "$disk"
+	parts
+	say "done $letter"
+}
+
+# ---- Where apps are kept
+busy_store() { # someone runs one of them now
+	local p
+	for p in /proc/[0-9]*/root/.flatpak-info; do [[ ! -e $p ]] || return 0; done
+	return 1
+}
+sketch() { (cd "$1" && find . -printf '%P\t%y\t%m\t%U\t%l\t' \( -type f -printf '%s\n' -o -printf '\n' \) | sort | sha256sum); }
+apps() {
+	local letter=$1 i now j need free src=/run/glos/apps-from dst=/run/glos/apps-to code
+	begin; date; echo "apps to $letter"
+	[[ $letter == [C-Z] ]] && i=$(which_one "$letter") && here "$letter" || fail "That volume is not there any more"
+	[[ $(findmnt -no FSTYPE "$store" | tail -1) == btrfs ]] || fail "The store apps of this computer cannot be moved"
+	now=$(apps_at)
+	[[ $now != "$letter" ]] || { say "done $letter"; return; }
+	! busy_store || fail "Close the apps from the App store first"
+	j=$(which_one "$now")
+	need=$(du -sB1 "$store" | cut -f1) free=$(stat -f -c '%S %a' "$(where "$letter")" | awk '{ printf "%d", $1 * $2 }')
+	((need + need / 10 + GB < free)) || fail "There is not enough room for them on that volume"
+	say "doing move"
+	pkill -x bazaar || true # the store starts again by itself
+	systemctl stop flatpak-system-helper.service 2>/dev/null || true
+	mkdir -p $src $dst /var/lib/glos
+	touch "$flag"
+	mount -o subvolid=5 "/dev/${node[j]}" $src
+	mount -o subvolid=5,compress=zstd:3 "/dev/${node[i]}" $dst
+	leave() {
+		code=$1
+		if mountpoint -q "$store"; then mount -o remount,rw,bind "$store"; else mount "$store"; bring_apps; fi
+		[[ ! -d $src/@apps.copy ]] || btrfs -q subvolume delete "$src/@apps.copy"
+		[[ ! -d $dst/@apps.copy ]] || btrfs -q subvolume delete "$dst/@apps.copy"
+		[[ ! -d $dst/@apps.new ]] || btrfs -q subvolume delete "$dst/@apps.new"
+		umount $src; umount $dst; rmdir $src $dst
+		rm -f "$flag"
+		[[ $code == 0 ]] || fail "The apps could not be moved. They are still where they were."
+	}
+	for code in $src/@apps.copy $dst/@apps.copy $dst/@apps.new; do [[ ! -d $code ]] || btrfs -q subvolume delete "$code"; done # from a time the power went
+	# Nothing new is installed while they are under way; everything there can still be started.
+	{ mount -o remount,ro,bind "$store" && btrfs -q subvolume snapshot -r $src/@apps $src/@apps.copy; } || leave 1
+	need=$(du -sB1 --apparent-size $src/@apps.copy | cut -f1)
+	{ btrfs send -q $src/@apps.copy | dd bs=1M status=progress 2> >(awk -v RS='[\r\n]+' -v all="$need" '$1 ~ /^[0-9]+$/ { n = int($1 * 95 / (all + 1)); print "at", (n > 95 ? 95 : n); fflush() }' >&3 || cat >/dev/null) | btrfs receive -q $dst; } || leave 1
+	[[ $(sketch $src/@apps.copy) == "$(sketch $dst/@apps.copy)" ]] || leave 1
+	btrfs -q subvolume snapshot $dst/@apps.copy $dst/@apps.new || leave 1
+	btrfs filesystem sync $dst
+	say "at 97"
+	# From here on they are there. Each step leaves one whole set in reach, whenever the power goes.
+	# A set that is in use here cannot change its name.
+	while mountpoint -q "$store"; do umount "$store" 2>/dev/null || umount -l "$store" || leave 1; done
+	if [[ $letter == C ]]; then
+		mv --exchange -T $dst/@apps.new $dst/@apps || leave 1
+	else
+		[[ ! -d $dst/@apps ]] || btrfs -q subvolume delete $dst/@apps || leave 1
+		mv -T $dst/@apps.new $dst/@apps || leave 1
+	fi
+	set +e
+	if [[ $now == C ]]; then
+		# C keeps an empty place for them, for a day on which the volume is gone.
+		btrfs -q subvolume create $src/@apps.new && mkdir -p $src/@apps.new/exports/share/{applications,icons} &&
+			mv --exchange -T $src/@apps.new $src/@apps && btrfs -q subvolume delete $src/@apps.new
+	fi
+	mount "$store"
+	for j in "${!kind[@]}"; do # no other set may come back at the next start
+		[[ ${kind[j]} == [D-Z] && ${kind[j]} != "$letter" ]] || continue
+		mkdir -p /run/glos/apps-old && mount -o subvolid=5 "/dev/${node[j]}" /run/glos/apps-old || continue
+		[[ ! -d /run/glos/apps-old/@apps ]] || btrfs -q subvolume delete /run/glos/apps-old/@apps
+		umount /run/glos/apps-old; rmdir /run/glos/apps-old
+	done
+	bring_apps
+	leave 0
+	set -e
+	[[ $(apps_at) == "$letter" ]] || fail "The apps were moved. Restart the computer to see them again."
+	touch "$store/exports/share/applications" # the desktop looks again
+	say "done $letter"
+}
+steam() { # as the person: their own folder of games, which may be a link to a volume
+	local letter=${1:-} mine=$HOME/.local/share/Steam/steamapps now=C to from need free code
+	((EUID != 0)) || fail "This is for the person whose games they are"
+	[[ ! -L $mine || $(readlink "$mine") != /mnt/[D-Z]/* ]] || { now=$(readlink "$mine"); now=${now:5:1}; }
+	[[ -n $letter ]] || { echo "$now"; return; }
+	[[ $letter == C || ($letter == [D-Z] && $(findmnt -no TARGET -T "/mnt/$letter") == "/mnt/$letter") ]] || fail "That volume is not there any more"
+	[[ $now != "$letter" ]] || { say "done $letter"; return; }
+	! pgrep -u "$EUID" -x 'steam|steamwebhelper' >/dev/null || fail "Close Steam first"
+	exec 9>"${XDG_RUNTIME_DIR:-/tmp}/glos-steam.lock"
+	flock -n 9 || fail "The games are being moved already"
+	trap '' PIPE HUP
+	from=$(readlink -f "$mine" || true) to=$mine.new
+	[[ $letter == C ]] || to=/mnt/$letter/Steam-$(id -un)/steamapps
+	say "doing move"
+	if [[ -d $from && -n $(ls -A "$from") ]]; then
+		if [[ $letter != C && -d $to && -n $(ls -A "$to") ]]; then fail "There are other games on that volume already, in the folder Steam-$(id -un)"; fi
+		need=$(du -sB1 "$from" | cut -f1) free=$(df --output=avail -B1 "$([[ $letter == C ]] && echo "$HOME" || echo "/mnt/$letter")" | tail -1)
+		((need + need / 20 + GB < free)) || fail "There is not enough room for them on that volume"
+		rm -rf -- "${to:?}.half"
+		mkdir -p "$(dirname "$to")"
+		(while sleep 1; do awk -v a="$(du -sB1 "$to.half" 2>/dev/null | cut -f1)" -v b="$need" 'BEGIN { n = int(a * 95 / (b + 1)); print "at", (n > 95 ? 95 : n) }' >&3 || exit 0; done) 2>/dev/null &
+		code=$!
+		if ! cp -a "$from" "$to.half" 2>/dev/null || [[ $(sketch "$from") != "$(sketch "$to.half")" ]]; then
+			kill "$code" 2>/dev/null; rm -rf -- "${to:?}.half"
+			fail "The games could not be moved. They are still where they were."
+		fi
+		kill "$code" 2>/dev/null || true
+		sync -f "$to.half"
+		[[ ! -d $to ]] || rmdir "$to"
+		mv -T "$to.half" "$to"
+	else
+		mkdir -p "$to" # none yet, or some that waited there for a new GlOS
+	fi
+	mkdir -p "$(dirname "$mine")"
+	# The new place first, then the old files go.
+	if [[ $letter == C ]]; then rm -f -- "$mine"; mv -T "$to" "$mine"
+	else
+		[[ ! -d $mine || -L $mine ]] || mv -T "$mine" "$mine.old"
+		ln -sfnT "$to" "$mine"
+	fi
+	rm -rf -- "${mine:?}.old"
+	[[ $now == C ]] || [[ -z $from ]] || { rm -rf -- "${from:?}"; rmdir "$(dirname "$from")" 2>/dev/null || true; }
+	say "done $letter"
+}
+
+what=${1:-}
+case $what in
+make) (($# == 5)) || fail "What should be made?" ;;
+size | name) (($# == 4)) || fail "Which volume?" ;;
+remove) (($# == 3)) || fail "Which volume?" ;;
+apps) (($# == 2)) || fail "Where to?" ;;
+esac
+case $what in
+list | open) $what ;;
+steam) HOME=${HOME:-/nowhere} steam "${2:-}" ;;
+make | size | name | remove | apps)
+	# The computer neither sleeps nor turns off while the disk is changed.
+	awake=(systemd-inhibit --what=shutdown:sleep:idle:handle-lid-switch --who=GlOS --why="Changing the disk")
+	if [[ -z ${GLOS_AWAKE:-} ]] && "${awake[@]}" true </dev/null 2>/dev/null; then GLOS_AWAKE=1 exec "${awake[@]}" "$0" "$@"; fi
+	"$what" "${@:2}"
+	;;
+*) fail "What should be done?" ;;
+esac

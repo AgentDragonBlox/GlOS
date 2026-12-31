@@ -1,0 +1,27 @@
+[Icon Theme]
+Name=GlOS
+Comment=The folders and files of GlOS, and Adwaita for the rest
+Inherits=Adwaita,hicolor
+Example=folder
+Directories=scalable/places,scalable/mimetypes,scalable/apps
+
+[scalable/places]
+Context=Places
+Size=128
+MinSize=16
+MaxSize=512
+Type=Scalable
+
+[scalable/mimetypes]
+Context=MimeTypes
+Size=128
+MinSize=16
+MaxSize=512
+Type=Scalable
+
+[scalable/apps]
+Context=Applications
+Size=128
+MinSize=16
+MaxSize=512
+Type=Scalable

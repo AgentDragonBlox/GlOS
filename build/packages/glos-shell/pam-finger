@@ -1,0 +1,4 @@
+#%PAM-1.0
+# Unlocking with a finger, beside the password and never in its place.
+auth       required                    pam_fprintd.so       max-tries=3 timeout=600
+account    required                    pam_unix.so

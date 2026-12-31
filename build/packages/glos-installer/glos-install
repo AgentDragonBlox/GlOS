@@ -1,0 +1,296 @@
+#!/bin/bash
+# Puts GlOS on a disk. Runs as the owner of the computer, and only in the GlOS that was started from a USB stick (says 3 elsewhere).
+#   disks    the disks GlOS could go on, as JSON. Never the stick itself, and nothing that is plugged in from outside.
+#   zones    time zones: name, country, the time there now, the code of the country, and where on earth it is
+#   check    reads the system on the stick once, to be sure it is whole. Says how far it is, then "whole" or "damaged".
+#   go       installs. The answers come in by stdin, one a line: name, tab, value. Says "at N", "doing WORDS", "note WORDS", "done".
+#            way "whole" erases the disk. Way "free" uses the largest free piece of it and touches nothing else, so Windows stays.
+#            Way "again" puts a new GlOS in the two parts of an old one, and touches nothing else either.
+#   restart
+# Until "go" has looked at every answer, nothing is written anywhere.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C.UTF-8
+umask 022
+live=/run/glos-live
+system=$live/stick/glos/system.img
+new=/run/glos-new
+log=/run/glos-install.log
+LEAST=$((30 * 1000 ** 3))
+
+fail() { echo "$1" >&2; exit "${2:-1}"; }
+if [[ ${1:-} != zones ]]; then # a list of cities is the same everywhere
+	[[ -d $live/stick/glos && $(findmnt -no FSTYPE /) == overlay ]] || fail "This is not the GlOS from a USB stick" 3
+	((EUID == 0)) || fail "Only the owner of the computer can do this"
+fi
+
+clean() { tr -cd 'A-Za-z0-9 ._()+-' <<<"$1" | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-60; }
+whole() { lsblk -dno PKNAME "$1" 2>/dev/null | grep . || basename "$1"; } # the disk that a part belongs to
+stick() { whole "$(findmnt -no SOURCE $live/stick)"; }
+ask() { lsblk -dnro "$2" "/dev/$1" 2>/dev/null | sed 's/\\x20/ /g'; }
+usable() { # name: is this a disk GlOS may be put on?
+	local name=$1 from; from=$(stick)
+	[[ -n $from && -b /dev/$from ]] || return 1 # not knowing which one is the stick, none is safe
+	[[ $name =~ ^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|mmcblk[0-9]+)$ && -b /dev/$name ]] || return 1
+	[[ $name != "$from" && $(ask "$name" TYPE) == disk && $(ask "$name" RO) == 0 && $(ask "$name" RM) == 0 && $(ask "$name" TRAN) != usb ]] || return 1
+	[[ $name != mmcblk* || $(cat "/sys/block/$name/device/type" 2>/dev/null) == MMC ]] || return 1 # built in, not a card
+	(($(lsblk -dnbro SIZE "/dev/$name") >= LEAST))
+}
+parts() { sfdisk -d "/dev/$1" 2>/dev/null | grep '^/dev/' || true; } # what the disk is divided into, one part a line
+# Says the same disk again later, whatever it is called by then, and only while it is divided as it was.
+mark() { printf '%s|%s|%s|%s|%s\n' "$1" "$(lsblk -dnbro SIZE "/dev/$1")" "$(ask "$1" MODEL)" "$(ask "$1" SERIAL)" "$(parts "$1")" | sha256sum | cut -c1-24; }
+gap() { # the largest free piece: its first block, its last one, and its size. Nothing when GlOS cannot go there.
+	local first last bytes
+	[[ $(ask "$1" PTTYPE) == gpt ]] && sgdisk -v "/dev/$1" 2>/dev/null | grep '^No problems found' >/dev/null || return 0
+	first=$(sgdisk -F "/dev/$1" 2>/dev/null | tail -1) last=$(sgdisk -E "/dev/$1" 2>/dev/null | tail -1)
+	[[ $first =~ ^[0-9]+$ && $last =~ ^[0-9]+$ ]] && ((first >= 2048 && last > first)) || return 0
+	bytes=$(((last - first + 1) * $(blockdev --getss "/dev/$1")))
+	((bytes < LEAST)) || echo "$first $last $bytes"
+}
+old() { # the numbers of the two parts of a GlOS that is there, and how much they hold. Nothing when it is not exactly one.
+	local list boot system
+	[[ $(ask "$1" PTTYPE) == gpt ]] || return 0
+	list=$(lsblk -bnro NAME,SIZE,PARTTYPE,PARTLABEL "/dev/$1")
+	boot=$(awk 'tolower($3) == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" && $4 == "GlOS-start" { print $1, $2 }' <<<"$list")
+	system=$(awk 'tolower($3) == "4f68bce3-e8cd-4db1-96e7-fbcaf984b709" && $4 == "GlOS" { print $1, $2 }' <<<"$list")
+	[[ -n $boot && -n $system && $(wc -l <<<"$boot$system") == 1 ]] || return 0
+	((${boot#* } >= 1024 ** 3 && ${system#* } >= LEAST - 3 * 1000 ** 3)) || return 0
+	echo "$(cat "/sys/class/block/${boot% *}/partition") $(cat "/sys/class/block/${system% *}/partition") $((${boot#* } + ${system#* }))"
+}
+holds() { # windows, other or nothing
+	local kinds; kinds=$(lsblk -nro FSTYPE "/dev/$1" | grep . || true)
+	if grep -qixE 'ntfs|bitlocker' <<<"$kinds"; then echo windows
+	elif [[ -n $kinds || $(lsblk -nro NAME "/dev/$1" | wc -l) -gt 1 ]]; then echo other
+	else echo nothing; fi
+}
+any_windows() { local name; for name in $(lsblk -dnro NAME); do ! usable "$name" || [[ $(holds "$name") != windows ]] || return 0; done; return 1; }
+
+disks() {
+	local name first=1 free glos
+	udevadm settle -t 5 || true # a disk that was just divided is known only after a moment
+	printf '['
+	for name in $(lsblk -dnro NAME); do
+		usable "$name" || continue
+		((first)) || printf ,
+		first=0
+		read -r _ _ free < <(gap "$name") || free=0
+		read -r _ _ glos < <(old "$name") || glos=0
+		printf '{"disk":"%s","mark":"%s","name":"%s","size":%s,"free":%s,"glos":%s,"volumes":%s,"holds":"%s"}' "$name" "$(mark "$name")" "$(clean "$(ask "$name" MODEL)")" "$(lsblk -dnbro SIZE "/dev/$name")" "$free" "$glos" "$(lsblk -nro PARTLABEL "/dev/$name" | grep -c '^GlOS-[D-Z]$' || true)" "$(holds "$name")"
+	done
+	echo ']'
+}
+
+zones() {
+	local code country place zone line; declare -A land seen
+	while IFS=$'\t' read -r code country; do [[ $code == '#'* ]] || land[$code]=$country; done </usr/share/zoneinfo/iso3166.tab
+	while IFS=$'\t' read -r code place zone line; do
+		[[ $code != '#'* && -z ${seen[$zone]:-} ]] || continue
+		seen[$zone]=1
+		export TZ=$zone
+		printf '%s\t%s\t%(%H:%M)T\t%s\t%s\n' "$zone" "${land[${code%%,*}]}" -1 "${code%%,*}" "$place"
+	done < <(cat /usr/share/zoneinfo/zone1970.tab /usr/share/zoneinfo/zone.tab) # the second has more cities, sharing a clock with one above
+}
+
+check() {
+	local size sum
+	size=$(stat -c %s "$system") sum=$(cut -d' ' -f1 "$system.sha256")
+	exec 3>&1
+	if [[ $({ dd if="$system" bs=4M status=progress | sha256sum; } 2> >(awk -v RS='[\r\n]+' -v all="$size" '$1 ~ /^[0-9]+$/ { print "at", int($1 * 100 / all); fflush() }' >&3) | cut -d' ' -f1) == "$sum" ]]; then
+		touch /run/glos-whole; echo whole
+	else
+		echo damaged
+	fi
+}
+
+tidy() { # leaves nothing of ours in use
+	mountpoint -q $new/mnt && umount $new/mnt || true
+	if mountpoint -q $new; then sync; umount -R $new 2>/dev/null || umount -Rl $new || true; fi
+}
+inside() { arch-chroot $new "$@" </dev/null; }
+
+part() { [[ $1 == *[0-9] ]] && echo "/dev/$1p$2" || echo "/dev/$1$2"; }
+known() { lsblk -dnro PARTUUID "$1" 2>/dev/null; } # the name of its own that a part has
+erase_all() { # and divides the disk
+	local node kind
+	erased=yes
+	# Its own parts by their exact names, then the disk.
+	while read -r node kind; do [[ $kind != part ]] || wipefs -af "$node"; done < <(lsblk -nrpo NAME,TYPE "/dev/$name")
+	wipefs -af "/dev/$name"
+	sgdisk --zap-all "/dev/$name"
+	n_boot=1 n_system=2
+	sgdisk -n1:0:+2G -t1:ef00 -c1:GlOS-start -u1:$id_boot -n2:0:0 -t2:8304 -c2:GlOS -u2:$id_system "/dev/$name"
+}
+beside() { # two new parts in the largest free piece. Every other part stays exactly as it is.
+	local before first last n cut
+	before=$(parts "$name")
+	read -r first last _ < <(gap "$name") || { echo "no free piece"; return 1; }
+	for ((n = 1; n < 128; n++)); do
+		! grep -q "^$(part "$name" "$n") " <<<"$before" || continue
+		if [[ -z $n_boot ]]; then n_boot=$n; else n_system=$n; break; fi
+	done
+	[[ -n $n_boot && -n $n_system ]] || return 1
+	# The small one goes last. Without GlOS, the room is then right behind Windows, which can take it back.
+	cut=$(((last + 1 - 2 * 1024 ** 3 / $(blockdev --getss "/dev/$name")) / 2048 * 2048))
+	sgdisk "--backup=/run/glos-table" "/dev/$name" || return 1
+	made=yes
+	sgdisk -n "$n_boot:$cut:$last" -t "$n_boot:ef00" -c "$n_boot:GlOS-start" -u "$n_boot:$id_boot" \
+		-n "$n_system:$first:$((cut - 1))" -t "$n_system:8304" -c "$n_system:GlOS" -u "$n_system:$id_system" "/dev/$name" || return 1
+	# Every part that was there is still there, to the letter, and there are two more.
+	[[ $(parts "$name" | grep -viE "$id_boot|$id_system") == "$before" && $(parts "$name" | wc -l) == $(($(wc -l <<<"$before") + 2)) ]] || { echo "the other parts changed"; return 1; }
+}
+over() { # the two parts of the old GlOS, as they are
+	read -r n_boot n_system _ < <(old "$name") || { echo "no old GlOS"; return 1; }
+	id_boot=$(known "$(part "$name" "$n_boot")") id_system=$(known "$(part "$name" "$n_system")")
+	erased=yes
+}
+unmake() { # takes our two parts out again, and only ours
+	local n
+	for n in "$n_boot $id_boot" "$n_system $id_system"; do
+		sgdisk -i "${n% *}" "/dev/$name" | grep -i "unique GUID: ${n#* }" >/dev/null || continue
+		sgdisk -d "${n% *}" "/dev/$name"
+	done
+	partprobe "/dev/$name" || true
+}
+
+go() {
+	local key value way part_boot part_system dir
+	# Not local: when something fails, bash has thrown the local ones away before the trap below cleans up with these.
+	name= n_boot= n_system= id_boot= id_system= made=no erased=no
+	declare -A a=()
+	while IFS=$'\t' read -r key value; do a[$key]=$value; done
+	# ---- Every answer is looked at before anything is touched.
+	name=${a[disk]:-}
+	usable "$name" || fail "That disk is not there any more"
+	[[ $(mark "$name") == "${a[mark]:-}" ]] || fail "The disks have changed since you chose one"
+	way=${a[way]:-}
+	[[ $way =~ ^(whole|free|again)$ ]] || fail "Choose where GlOS should go"
+	[[ $way != again || -n $(old "$name") ]] || fail "The old GlOS is not on that disk any more"
+	[[ $way != free || -n $(gap "$name") ]] || fail "There is not enough free room on that disk any more"
+	[[ -e /run/glos-whole ]] || fail "The USB stick has not been checked"
+	[[ ${a[login]:-} =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || fail "That name cannot be used"
+	! grep -qE "^${a[login]}:" $live/system/etc/passwd $live/system/etc/group || fail "GlOS uses that name itself"
+	[[ -n ${a[name]:-} && ${#a[name]} -le 60 && ${a[name]} != *[:,=]* ]] || fail "That name cannot be used"
+	[[ ${a[host]:-} =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "That name for the computer cannot be used"
+	[[ ${#a[password]} -ge 4 ]] || fail "That password is too short"
+	[[ ${a[zone]:-} =~ ^[A-Za-z0-9_+/-]+$ && -f /usr/share/zoneinfo/${a[zone]} ]] || fail "That time zone is not known"
+	[[ ${a[keyboard]:-} =~ ^[a-z_]+(:[A-Za-z0-9_-]+)?$ ]] || fail "That keyboard is not known"
+	[[ ${a[glass]:-} =~ ^(clear|blue|black)$ && ${a[night]:-} =~ ^(true|false)$ && ${a[sun]:-} =~ ^(true|false)$ ]] || fail "That look is not known"
+	[[ ${a[face]:-} =~ ^(|green|violet|coral|gold)$ ]] || fail "That colour is not known"
+	[[ -d /sys/firmware/efi/efivars ]] || fail "This computer started in its old way (legacy BIOS). Switch it to UEFI in its settings first."
+	# Somebody may have looked at a part of it in Files.
+	while read -r dir; do [[ -z $dir ]] || umount "$dir" || fail "The disk is in use. Close Files and try again."; done < <(lsblk -nro MOUNTPOINT "/dev/$name")
+	[[ -z $(lsblk -nro MOUNTPOINT "/dev/$name" | grep .) ]] || fail "The disk is in use"
+	while read -r dir; do cryptsetup close "$dir" || fail "The disk is in use. Close Files and try again."; done < <(lsblk -nrpo NAME,TYPE "/dev/$name" | awk '$2 == "crypt" { print $1 }')
+
+	exec 3>&1 >>"$log" 2>&1 # what the programs say goes to the log, what we say to the window
+	say() { echo "$1" >&3; echo "== $1"; }
+	trap 'code=$?; set +e; trap - EXIT; tidy; ((code == 0)) || { [[ $made == no ]] || unmake; say "erased $erased"; }; exit $code' EXIT
+	date; echo "disk $name: $(ask "$name" MODEL) $(ask "$name" SIZE), $way"; parts "$name"
+
+	say "doing disk"; say "at 1"
+	id_boot=$(uuidgen) id_system=$(uuidgen)
+	case $way in whole) erase_all ;; free) beside ;; again) over ;; esac
+	partprobe "/dev/$name" || true
+	udevadm settle
+	part_boot=$(part "$name" "$n_boot") part_system=$(part "$name" "$n_system")
+	# The two are ours by their own names, not only by their numbers.
+	[[ -b $part_boot && $(known "$part_boot") == "$id_boot" && -b $part_system && $(known "$part_system") == "$id_system" ]]
+	wipefs -af "$part_boot" "$part_system"
+	mkfs.fat -F32 -n GLOS_START "$part_boot"
+	mkfs.btrfs -qf -L GlOS "$part_system"
+	udevadm settle
+	mkdir -p $new
+	mount "$part_system" $new
+	btrfs -q subvolume create $new/@
+	btrfs -q subvolume create $new/@home
+	umount $new
+	mount -o subvol=@,compress=zstd,noatime "$part_system" $new
+	mount --mkdir -o subvol=@home,compress=zstd,noatime "$part_system" $new/home
+	mount --mkdir -o umask=0077 "$part_boot" $new/boot
+	say "at 3"
+
+	say "doing copy"
+	# /home and /boot are there already, so it writes into what it finds.
+	unsquashfs -f -d $new -percentage "$system" 2>>"$log" | awk -v RS='[\r\n]+' '/^ *[0-9]+%?$/ { n = 3 + int($1 * 0.62); if (n != was) { print "at", n; fflush(); was = n } }' >&3
+	((PIPESTATUS[0] == 0)) || { echo "copying failed"; exit 1; }
+	[[ -x $new/usr/bin/bash && -s $new/usr/lib/os-release ]]
+	for dir in $new/usr/lib/modules/*/; do
+		install -Dm600 "$dir/vmlinuz" "$new/boot/vmlinuz-$(<"$dir/pkgbase")"
+	done
+	genfstab -U $new >>$new/etc/fstab
+	say "at 66"
+
+	say "doing you"
+	echo "${a[host]}" >$new/etc/hostname
+	ln -sf "/usr/share/zoneinfo/${a[zone]}" $new/etc/localtime
+	# The console, which people hardly ever see, gets the nearest layout it has.
+	value=$(awk -v l="${a[keyboard]%%:*}" '$1 !~ /^#/ && $2 == l { print $1; exit }' /usr/share/systemd/kbd-model-map)
+	echo "KEYMAP=${value:-us}" >$new/etc/vconsole.conf
+	# The Wi-Fi that was used to get here.
+	if compgen -G '/etc/NetworkManager/system-connections/*' >/dev/null; then cp -a /etc/NetworkManager/system-connections/. $new/etc/NetworkManager/system-connections/; fi
+	inside systemd-machine-id-setup
+	inside useradd -m -G wheel,video -c "${a[name]}" "${a[login]}"
+	printf '%s:%s\n' "${a[login]}" "${a[password]}" | arch-chroot $new chpasswd
+	unset 'a[password]'
+	dir=$new/home/${a[login]}/.config
+	mkdir -p "$dir/glos"
+	{
+		printf '{"glass":"%s","night":%s,"followSun":%s,"keyboard":"%s"' "${a[glass]}" "${a[night]}" "${a[sun]}" "${a[keyboard]}"
+		[[ -z ${a[face]} ]] || printf ',"face":"/usr/share/glos/shell/icons/face-%s.png"' "${a[face]}"
+		echo '}'
+	} >"$dir/glos/settings.json"
+	inside chown -R "${a[login]}:" "/home/${a[login]}/.config"
+	# So that the very first sign-in screen shows the picture and the glass that were chosen.
+	value=; [[ -z ${a[face]} ]] || value=/usr/share/glos/shell/icons/face-${a[face]}.png
+	inside bash -c 'systemd-tmpfiles --create glos-shell.conf 2>/dev/null; exec runuser -u "$1" -- /usr/lib/glos/glos-people show "${@:2}"' - "${a[login]}" "${a[glass]}" "${a[night]}" "${a[keyboard]}" "$value" "" || true
+	inside bash -c 'pacman-key --init && pacman-key --populate archlinux glos; ok=$?; gpgconf --homedir /etc/pacman.d/gnupg --kill all; exit $ok'
+	if any_windows; then
+		# Windows keeps the computer's clock on local time. Both would set it wrong for the other.
+		printf '0.0 0 0.0\n0\nLOCAL\n' >$new/etc/adjtime
+		# Without internet the stick does not know the real time, but then the clock is right already: Windows set it.
+		[[ $(timedatectl show -p NTPSynchronized --value) != yes ]] || TZ=${a[zone]} hwclock --systohc --localtime --noadjfile || true
+	else
+		hwclock --systohc --utc || true
+	fi
+	say "at 72"
+
+	say "doing drivers"
+	# They are on the stick, so this works without internet. A computer that shows a picture without them can get them later.
+	mount --bind /var/lib/glos-drivers $new/mnt
+	if ! inside bash -c 'mkdir -p /run/glos && touch /run/glos/building && GLOS_PACMAN=/mnt/pacman.conf /usr/lib/glos/glos-drivers install'; then say "note drivers"; fi
+	umount $new/mnt
+	rm -f $new/var/lib/pacman/sync/drivers.{db,files}
+	say "at 88"
+
+	say "doing last"
+	inside /usr/lib/glos/glos-start
+	inside bash -c 'mkdir -p /run/glos && touch /run/glos/building && mkinitcpio -P'
+	[[ -s $new/boot/initramfs-linux.img && -s $new/boot/vmlinuz-linux ]]
+	say "at 95"
+	inside /usr/lib/glos/glos-copies setup
+	grep -q 'path: boot():/vmlinuz-linux' $new/boot/EFI/GlOS/limine.conf
+	[[ -s $new/boot/EFI/BOOT/BOOTX64.EFI && -s $new/boot/EFI/BOOT/grubx64.efi ]]
+	# The computer starts GlOS first from now on. Without this line most still find it by themselves.
+	efibootmgr | sed -nE 's/^Boot([0-9A-F]{4})\*? GlOS(\t.*)?$/\1/p' | while read -r value; do efibootmgr -q -b "$value" -B; done || true
+	efibootmgr -q -c -d "/dev/$name" -p "$n_boot" -L GlOS -l '\EFI\BOOT\BOOTX64.EFI' || say "note start"
+	say "at 98"
+	install -Dm600 "$log" $new/var/lib/glos/install.log
+	[[ ! -s /run/glos-table ]] || install -m600 /run/glos-table $new/var/lib/glos/disk-before.gpt
+	sync
+	trap - EXIT
+	tidy
+	say "at 100"; say "done"
+}
+
+case ${1:-} in
+disks) disks ;;
+zones) zones ;;
+check) check ;;
+go)
+	# The computer neither sleeps nor stops at a closed lid while this runs.
+	awake=(systemd-inhibit --what=sleep:idle:handle-lid-switch --who=GlOS --why="Installing GlOS")
+	if [[ -z ${GLOS_AWAKE:-} ]] && "${awake[@]}" true </dev/null 2>/dev/null; then GLOS_AWAKE=1 exec "${awake[@]}" "$0" go; fi
+	go
+	;;
+restart) systemctl reboot ;;
+*) fail "What should be done?" ;;
+esac

@@ -1,0 +1,9 @@
+# A computer with only an NVIDIA card needs that driver after all.
+[Unit]
+Description=Graphics for computers with only an NVIDIA card
+Before=greetd.service
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glos/glos-live-card
+[Install]
+WantedBy=multi-user.target

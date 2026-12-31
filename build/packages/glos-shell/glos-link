@@ -1,0 +1,15 @@
+#!/bin/bash
+# Opens a shortcut (a .desktop file) that lies on the desktop or in a folder.
+# Apps make theirs runnable. One that is not, such as a downloaded one, could be anything, so GlOS asks first.
+file=$(readlink -f -- "${1:?}") || exit 1
+name=$(sed -n '/^\[Desktop Entry\]/,/^\[/{s/^Name=//p}' "$file" | head -1)
+link=$(sed -n '/^\[Desktop Entry\]/,/^\[/{s/^URL=//p}' "$file" | head -1)
+if [[ ! -x $file || ! -O $file ]]; then
+	runs=$(sed -n '/^\[Desktop Entry\]/,/^\[/{s/^Exec=//p}' "$file" | head -1)
+	answer=$(notify-send -a GlOS -i dialog-warning -A open="Open anyway" "Open “${name:-this shortcut}”?" "GlOS doesn’t know where this shortcut came from. It runs: $(printf %s "${runs:-$link}" | tr -d '<>&' | cut -c1-120)")
+	[[ $answer == open ]] || exit 0
+fi
+case $link in
+http://* | https://*) exec xdg-open "$link" ;;
+esac
+gio launch "$file" || notify-send -a GlOS "“${name:-This shortcut}” did not open" "The app it belongs to may have been removed."

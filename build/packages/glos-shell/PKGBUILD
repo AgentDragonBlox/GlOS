@@ -1,0 +1,74 @@
+# The GlOS desktop: taskbar, start menu, search, Control Centre, gadgets and messages,
+# and the glass settings they need.
+
+pkgname=glos-shell
+pkgver=0.18.0
+pkgrel=4
+pkgdesc='GlOS desktop'
+arch=(any)
+license=(GPL-3.0-or-later)
+depends=(glos-system quickshell hyprland greetd adwaita-cursors 'glos-ui>=0.11.1' hyprglass inter-font qt6-svg qt6-declarative
+	pipewire pipewire-pulse pipewire-alsa wireplumber networkmanager wireless-regdb bluez bluez-utils upower
+	power-profiles-daemon brightnessctl hyprsunset gsettings-desktop-schemas libnotify xdg-utils polkit fakeroot librsvg adw-gtk-theme qt6ct ttf-jetbrains-mono noto-fonts
+	noto-fonts-cjk noto-fonts-emoji adwaita-icon-theme udisks2 gvfs gvfs-mtp exfatprogs flatpak bazaar xorg-xprop xdg-user-dirs
+	iio-sensor-proxy fprintd)
+makedepends=(librsvg)
+options=(!debug)
+install=glos-shell.install
+source=(Fingers.qml Fold.qml KeysBoard.qml KeysPad.qml fold.lua glos-finger pam-finger face-green.svg face-violet.svg face-coral.svg face-gold.svg AppPicture.qml Apps.qml AppsBar.qml AskAdmin.qml BlueButton.qml Choices.qml Chosen.qml ControlCentre.qml Copies.qml
+	Desk.qml DesktopIcon.qml DesktopIcons.qml DesktopMenu.qml Disc.qml Find.qml Finder.qml FolderFace.qml FolderMenu.qml GadgetHands.qml Gadgets.qml Ink.qml JumpList.qml Keeper.qml Level.qml Lock.qml
+	Machine.qml MenuRows.qml MenuWindow.qml Nap.qml Notice.qml NoticeStack.qml Notices.qml OpenWindows.qml Picker.qml Reminders.qml ResultPicture.qml
+	Rule.qml SetAccounts.qml SetAppearance.qml SetApps.qml SetBanner.qml SetBattery.qml SetCard.qml SetChooser.qml
+	SetDesktop.qml SetDevices.qml SetDisplay.qml SetFace.qml SetGroup.qml SetIndex.qml SetInternet.qml SetNotifications.qml
+	SetPage.qml SetPhotos.qml SetPicture.qml SetPrivacy.qml SetRow.qml SetSound.qml SetUpdates.qml SetWindow.qml Shelf.qml
+	StartMenu.qml Sticks.qml Tile.qml Tip.qml TrayBar.qml Updates.qml VolumePop.qml Wallpaper.qml Weather.qml Welcome.qml Windows.qml
+	Words.qml settings.qml shell.qml greeter.qml greeter.lua hyprland.lua glos-people glos-session greetd.toml greetd.conf pam-lock pam-sign-in glos-shell-tmpfiles.conf screen.lua glass.lua desktop.lua windows.lua 20_glos.gschema.override 44-glos.conf glos-looks glos-icons glos-link glos-desktop glos-link.desktop qt6ct.conf qt-day.conf qt-night.conf index.theme icon-names firefox-policies.json firefox-start.js firefox-glos.cfg firefox.css gtk-glass.css gtk-lights.css button-close-symbolic.svg button-grow-symbolic.svg button-maximise-symbolic.svg button-minimise-symbolic.svg glos-settings glos-settings.desktop glos-admin org.glos.admin.policy day.jpg night.jpg icon-calculator.svg icon-calendar.svg icon-files.svg icon-games.svg icon-monitor.svg icon-settings.svg icon-store.svg
+	icon-terminal.svg pic-bin.svg pic-bin-full.svg pic-file-code.svg pic-file-film.svg pic-file-other.svg pic-file-pdf.svg pic-file-picture.svg
+	pic-file-sheet.svg pic-file-song.svg pic-file-text.svg pic-file-zip.svg pic-mark.svg pic-folder-blue.svg pic-folder-downloads.svg pic-folder-games.svg pic-folder-green.svg pic-folder-music.svg pic-folder-pictures.svg pic-folder-yellow.svg pic-you.svg
+	set-add.svg set-box.svg set-done.svg set-face.svg set-globe.svg set-laptop.svg set-mouse.svg set-phone.svg set-phones.svg set-router.svg set-screen.svg set-shield.svg sky-cloud.svg sky-fog.svg sky-moon.svg sky-partly-night.svg sky-partly.svg sky-rain.svg sky-snow.svg sky-storm.svg sky-sun.svg start-day.svg start-night.svg)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
+
+package() {
+	local shell="$pkgdir/usr/share/glos/shell"
+	install -Dm644 *.qml day.jpg night.jpg -t "$shell/"
+	install -Dm644 screen.lua fold.lua glass.lua desktop.lua windows.lua -t "$pkgdir/usr/share/glos/"
+	# Other apps: letters, colours, folders and files as in GlOS.
+	install -Dm644 20_glos.gschema.override -t "$pkgdir/usr/share/glib-2.0/schemas/"
+	install -Dm644 44-glos.conf -t "$pkgdir/etc/fonts/conf.d/"
+	install -Dm755 glos-looks glos-icons glos-link glos-desktop -t "$pkgdir/usr/lib/glos/"
+	# Signing in and locking.
+	install -Dm755 glos-people glos-session glos-finger -t "$pkgdir/usr/lib/glos/"
+	install -Dm644 greeter.lua hyprland.lua greetd.toml -t "$pkgdir/usr/share/glos/"
+	install -Dm644 greetd.conf "$pkgdir/usr/lib/systemd/system/greetd.service.d/20-glos.conf"
+	install -Dm644 pam-lock "$pkgdir/etc/pam.d/glos-lock"
+	install -Dm644 pam-finger "$pkgdir/etc/pam.d/glos-finger"
+	install -Dm644 pam-sign-in "$pkgdir/etc/pam.d/glos-sign-in"
+	install -Dm644 glos-shell-tmpfiles.conf "$pkgdir/usr/lib/tmpfiles.d/glos-shell.conf"
+	install -Dm644 qt6ct.conf qt-day.conf qt-night.conf -t "$pkgdir/usr/share/glos/"
+	install -Dm644 index.theme -t "$pkgdir/usr/share/icons/GlOS/"
+	while read -r name picture; do
+		install -Dm644 "$picture.svg" "$pkgdir/usr/share/icons/GlOS/scalable/$name.svg"
+	done <icon-names
+	# Our window buttons in the top row of Firefox and of GNOME apps.
+	install -Dm644 firefox-policies.json "$pkgdir/etc/firefox/policies/policies.json"
+	install -Dm644 firefox-start.js "$pkgdir/usr/lib/firefox/defaults/pref/glos.js"
+	install -Dm644 firefox-glos.cfg "$pkgdir/usr/lib/firefox/glos.cfg"
+	install -Dm644 firefox.css gtk-glass.css gtk-lights.css button-*-symbolic.svg -t "$pkgdir/usr/share/glos/"
+	# Settings, and the helper that changes things for the whole computer after asking for a password.
+	install -Dm755 glos-settings -t "$pkgdir/usr/bin/"
+	install -Dm755 glos-admin -t "$pkgdir/usr/lib/glos/"
+	install -Dm644 org.glos.admin.policy -t "$pkgdir/usr/share/polkit-1/actions/"
+	install -Dm644 glos-settings.desktop glos-link.desktop -t "$pkgdir/usr/share/applications/"
+	install -d "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+	install -Dm644 icon-settings.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/glos-settings.svg"
+	install -d "$shell/icons"
+	for f in *.svg; do
+		[[ $f == button-* ]] && continue
+		rsvg-convert -o "$shell/icons/${f%.svg}.png" "$f"
+	done
+	chmod 644 "$shell"/icons/*
+}

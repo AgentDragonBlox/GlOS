@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Comment=Quick sums
+Exec=glos-calculator
+Icon=/usr/share/glos/shell/icons/icon-calculator.png
+Categories=Utility;Calculator;
+StartupWMClass=glos-calculator
+Keywords=sum;maths;units;

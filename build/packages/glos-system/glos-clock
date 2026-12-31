@@ -1,0 +1,35 @@
+#!/bin/bash
+# With Windows on the computer, the clock inside the computer shows local time, as Windows wants it. Then GlOS only reads it,
+# and neither of the two ever puts the other one wrong.
+# The installer takes care of that. This is for a Windows that came later, and for a clock that some Linux put on UTC before.
+# It runs when the time from the internet is known, and does its work once: after that the clock belongs to Windows.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C.UTF-8
+once=/var/lib/glos/clock
+[[ -f /boot/EFI/BOOT/refind.conf && ! -e $once ]] || exit 0 # glos-start writes that file when there is a Windows
+
+known() { local i; for ((i = 0; i < 60; i++)); do [[ ! -e /run/systemd/timesync/synchronized ]] || return 0; sleep 1; done; return 1; }
+on_utc() { # does the clock show UTC, give or take two minutes?
+	local apart=$(($(</sys/class/rtc/rtc0/since_epoch) - $(date +%s)))
+	((apart > -120 && apart < 120))
+}
+had_utc() { # was local time here the same as UTC at some time in the last year? Then Windows may still have to change to summer time
+	local ago
+	for ago in {0..12}; do [[ $(date -d "$((ago * 30)) days ago" +%z) != +0000 ]] || return 0; done
+	return 1
+}
+
+known || exit 0
+if [[ $(sed -n 3p /etc/adjtime 2>/dev/null) != LOCAL ]]; then
+	printf '0.0 0 0.0\n0\nLOCAL\n' >/etc/adjtime.new
+	mv /etc/adjtime.new /etc/adjtime
+	# It looks at that file only when it starts. Until then the kernel keeps writing UTC.
+	systemctl restart systemd-timesyncd
+	known || exit 0
+	sleep 1
+	hwclock --systohc --localtime --noadjfile
+elif on_utc && ! had_utc; then
+	hwclock --systohc --localtime --noadjfile
+fi
+mkdir -p "${once%/*}"
+touch "$once"

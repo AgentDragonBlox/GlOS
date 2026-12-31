@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Typed commands
+Exec=glos-terminal
+Icon=/usr/share/glos/shell/icons/icon-terminal.png
+Categories=System;TerminalEmulator;
+StartupWMClass=glos-terminal
+Keywords=command;shell;console;prompt;

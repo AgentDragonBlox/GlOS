@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+Comment=Dates and events
+Exec=glos-calendar %U
+Icon=/usr/share/glos/shell/icons/icon-calendar.png
+Categories=Office;Calendar;
+StartupWMClass=glos-calendar
+MimeType=text/calendar;
+Keywords=date;event;diary;

@@ -1,0 +1,13 @@
+[Unit]
+Description=The volumes people made in Files
+After=local-fs.target
+# The apps that are kept on one have to be there before anybody signs in. GlOS starts all the same when a volume does not open.
+Before=systemd-user-sessions.service greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glos/glos-volumes open
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

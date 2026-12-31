@@ -1,0 +1,54 @@
+#!/bin/bash
+# The inside of the box of one Windows app, see glos-windows. Starts what it is asked for, and ends when Windows has nothing left to do.
+c=$WINEPREFIX/drive_c
+drives() { # C: is the app's own place, Z: is what the box shows
+	local d
+	for d in "$WINEPREFIX"/dosdevices/*; do [[ ${d##*/} == @(c|z): ]] || rm -f "$d"; done
+}
+case $1 in
+make)
+	mkdir -p "$WINEPREFIX" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
+	wineboot -i || exit 1
+	wine reg import /usr/share/glos/windows/glos.reg || exit 1
+	wineserver -w
+	for f in /usr/share/glos/windows/x64/*.dll; do cp --remove-destination "$f" "$c/windows/system32/" || exit 1; done
+	for f in /usr/share/glos/windows/x32/*.dll; do cp --remove-destination "$f" "$c/windows/syswow64/" || exit 1; done
+	# Shortcuts for the Windows desktop would only lie about on the real one.
+	d=$c/users/$USER/Desktop; [[ ! -L $d ]] || { rm "$d"; mkdir "$d"; }
+	drives
+	exit 0 ;;
+esac
+
+run() {
+	local kind=$1 file=$2 start=$SECONDS
+	cd "$(dirname "$file")" 2>/dev/null
+	case $kind in
+	link) wine start /wait /unix "$file" ;;
+	*) case ${file,,} in *.msi) wine msiexec /i "$file" ;; *) wine "$file" ;; esac ;;
+	esac
+	echo "end $? $((SECONDS - start))" >"$GLOS_PLACE/pipes/out"
+}
+# Documents, Downloads and so on are the person's own. What an app has put there itself stays.
+while IFS== read -r name real; do
+	d=$c/users/$USER/$name
+	if [[ $name == Desktop || -z $name ]]; then continue; fi
+	if [[ -L $d ]]; then rm -f "$d"; else find "$d" -depth -type d -empty -delete 2>/dev/null; fi
+	[[ -e $d ]] || ln -s "$real" "$d"
+done <<<"$GLOS_FOLDERS"
+drives
+# How large its letters are. No Windows is running yet, so this file is the setting.
+# When Hyprland gave no answer, the letters stay as they were.
+printf -v dpi %08x "${GLOS_DPI:-0}"
+[[ -z ${GLOS_DPI:-} ]] || grep -q "\"LogPixels\"=dword:$dpi" "$WINEPREFIX/user.reg" || sed -i "s/^\"LogPixels\"=dword:.*/\"LogPixels\"=dword:$dpi/" "$WINEPREFIX/user.reg"
+exec 3<"$GLOS_PLACE/pipes/ask"
+idle=0
+while :; do
+	if read -r -t 1 -u 3 line; then
+		idle=0 args=()
+		for w in $line; do args+=("$(base64 -d <<<"$w")"); done
+		if [[ ${args[0]:-} == stop ]]; then wineserver -k; exit 0; fi
+		run "${args[@]}" &
+	elif [[ -n $(jobs -rp) ]] || pgrep -x wineserver >/dev/null; then idle=0
+	elif ((++idle >= 3)); then exit 0
+	fi
+done

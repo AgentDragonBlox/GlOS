@@ -1,0 +1,13 @@
+*.iso
+*.iso.sha256
+# Only for the owner
+/OWNER.md
+/BUILD-PLAN.md
+/INSTALL.md
+/drawings/
+/kept/
+# A secret key never belongs here
+secret.asc
+*.pem
+*.key
+private-keys-v1.d/

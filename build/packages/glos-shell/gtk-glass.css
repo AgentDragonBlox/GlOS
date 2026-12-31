@@ -1,0 +1,25 @@
+/* GlOS: the window buttons of GNOME apps, in their own top row and as they are on the glass frame. glos-looks puts this in ~/.config/gtk-4.0. */
+windowcontrols.end:not(.empty) {
+	margin: 4px 4px 4px 6px;
+	padding: 2px;
+	min-height: 22px;
+	border-spacing: 1px;
+	border-radius: 13px;
+	background: rgba(255,255,255,.62);
+	box-shadow: inset 0 0 0 1px rgba(255,255,255,.95), 0 1px 5px rgba(0,30,80,.22);
+}
+windowcontrols.end > button { min-width: 30px; min-height: 22px; padding: 0; margin: 0; border-radius: 11px; background: none; box-shadow: none; color: #0d2b45; transition: none; }
+windowcontrols.end > button.close { min-width: 36px; }
+windowcontrols.end > button > image { min-width: 16px; min-height: 16px; padding: 0; margin: 0; background-color: transparent; box-shadow: none; -gtk-icon-size: 16px; -gtk-icon-filter: opacity(0); background-size: 16px; background-position: center; background-repeat: no-repeat; }
+windowcontrols.end > button:hover { color: #0d2b45; }
+windowcontrols.end > button.minimize:hover { background: #8fdcff; box-shadow: 0 0 10px 1px #8fdcff; }
+windowcontrols.end > button.maximize:hover { background: #a6ee8c; box-shadow: 0 0 10px 1px #a6ee8c; }
+windowcontrols.end > button.close:hover { background: #ff6a55; box-shadow: 0 0 10px 1px #ff6a55; color: white; }
+windowcontrols.end > button:active { filter: brightness(.9); }
+windowcontrols.end > button.minimize > image { background-image: -gtk-recolor(url("file:///usr/share/glos/button-minimise-symbolic.svg")); }
+windowcontrols.end > button.maximize > image { background-image: -gtk-recolor(url("file:///usr/share/glos/button-maximise-symbolic.svg")); }
+windowcontrols.end > button.close > image { background-image: -gtk-recolor(url("file:///usr/share/glos/button-close-symbolic.svg")); }
+@media (prefers-color-scheme: dark) {
+	windowcontrols.end:not(.empty) { background: rgba(255,255,255,.13); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2), 0 1px 5px rgba(0,0,0,.4); }
+	windowcontrols.end > button:not(:hover) { color: #f2f8fd; }
+}

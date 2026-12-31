@@ -1,0 +1,24 @@
+#!/usr/bin/ash
+# Finds the stick by a mark that only this image has, and starts the system that is on it. Changes stay in memory.
+run_hook() { mount_handler=glos_live; }
+
+glos_live() {
+	local new=$1 live=/run/glos-live dev tries=0
+	mkdir -p $live/stick $live/system $live/extra $live/memory
+	while [ $tries -lt 120 ]; do
+		for dev in $(blkid -o device); do
+			case $(blkid -o value -s TYPE "$dev") in iso9660 | vfat | exfat | udf) ;; *) continue ;; esac
+			mount -o ro "$dev" $live/stick 2>/dev/null || continue
+			[ -f "$live/stick/glos/$glos_live" ] && break 2
+			umount $live/stick
+		done
+		tries=$((tries + 1))
+		sleep 0.5
+	done
+	mountpoint -q $live/stick || { err "The USB stick was not found. Try another USB port."; launch_interactive_shell; }
+	mount -t squashfs -o ro,loop $live/stick/glos/system.img $live/system || err "The system on the stick cannot be read."
+	mount -t squashfs -o ro,loop $live/stick/glos/extra.img $live/extra || err "The system on the stick cannot be read."
+	mount -t tmpfs -o mode=0755,size=75% glos-memory $live/memory
+	mkdir -p $live/memory/changes $live/memory/work
+	mount -t overlay -o lowerdir=$live/extra:$live/system,upperdir=$live/memory/changes,workdir=$live/memory/work glos-live "$new"
+}

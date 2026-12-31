@@ -1,0 +1,4 @@
+# Where GlOS finds its updates: the folder with glos-day and glos-keys in it.
+# /etc/glos/updates wins over this file. "mirror" is a server with Arch's packages that is asked first, for example one at home.
+place=https://github.com/AgentDragonBlox/GlOS/releases/latest/download
+mirror=

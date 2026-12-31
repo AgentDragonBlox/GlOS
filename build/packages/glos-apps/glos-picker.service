@@ -1,0 +1,8 @@
+[Unit]
+Description=Choosing files for other apps
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.impl.portal.desktop.glos
+ExecStart=/usr/bin/glos-picker
+Environment=QT_QPA_PLATFORM=wayland

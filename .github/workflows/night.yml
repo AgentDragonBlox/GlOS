@@ -1,0 +1,88 @@
+# The update robot. Every night it takes the newest Arch, builds the glass for it and tries the desktop (build/robot/night.sh).
+# Only when that worked does it publish a new day, which computers with GlOS then offer as an update.
+# Before the first night, in the settings of the repository:
+#   secret GLOS_ROBOT     what is in secret.asc of the robot, made by build/robot/keys.sh robot
+#   workflow permissions  read and write, so it can publish and tell you when something is held back
+name: Night
+on:
+  schedule:
+    - cron: "40 3 * * *" # Arch's archive has the new day by then
+  push:
+    branches: [main]
+    paths: ["build/ours/**"] # a change to GlOS itself, made by build/robot/fix.sh
+  workflow_dispatch:
+permissions:
+  contents: write
+  issues: write
+concurrency: { group: night, cancel-in-progress: false }
+jobs:
+  night:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room, and see what this computer can do
+        run: |
+          df -h / /mnt
+          ls -l /dev/kvm || echo "No /dev/kvm: the desktop test will be slow"
+          sudo mkdir -p /mnt/robot /mnt/cache
+      - name: Fetch the last good day
+        run: |
+          mkdir last
+          if gh release view --json tagName --jq .tagName >last-name 2>/dev/null && grep -q '^day-' last-name; then
+            gh release download "$(cat last-name)" --dir last
+          elif gh release list --json tagName --jq '.[].tagName' | grep -q '^day-'; then
+            echo "There are days, but the newest release is not one of them" >&2; exit 1
+          else
+            rmdir last # the very first night
+          fi
+      - name: The night
+        env:
+          GLOS_ROBOT: ${{ secrets.GLOS_ROBOT }}
+        run: |
+          install -m600 /dev/stdin "$RUNNER_TEMP/robot.asc" <<<"$GLOS_ROBOT"
+          sudo docker run --rm --privileged \
+            -v "$PWD:/glos" -v /mnt/robot:/var/tmp/glos-robot -v /mnt/cache:/var/cache/pacman/pkg -v "$RUNNER_TEMP/robot.asc:/robot.asc:ro" \
+            -e GLOS_ROBOT=/robot.asc -e GLOS_PLACE="https://github.com/$GH_REPO/releases/download/day-%" $([ ! -d last ] || echo -e GLOS_LAST=/glos/last) \
+            archlinux:latest bash -c 'pacman -Syu --noconfirm --needed arch-install-scripts btrfs-progs gnupg curl >/dev/null && bash /glos/build/robot/night.sh'
+      - name: Tell what happened
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/robot.asc"
+          sudo cat /mnt/robot/report.md >>"$GITHUB_STEP_SUMMARY" || true
+      - name: Keep what is needed to find a fault
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: what-went-wrong
+          path: |
+            /mnt/robot/*.log
+            /mnt/robot/desk-journal
+            /mnt/robot/desk/serial.log
+            /mnt/robot/desk/stuck.ppm
+            /mnt/robot/out/pictures
+      - name: Publish the day
+        run: |
+          grep -q "NEW DAY" /mnt/robot/report.md || exit 0
+          sudo chown -R "$USER" /mnt/robot/out
+          cd /mnt/robot/out
+          n=$(sed -n 's/^- NEW DAY //p' report.md)
+          (cd pictures && zip -q ../pictures.zip ./*)
+          # First everything, unseen. Then all at once: "latest" moves on only when the day is complete.
+          gh release create "day-$n" --draft --title "Day $n" --notes-file report.md $(find . -maxdepth 1 -type f)
+          gh release edit "day-$n" --draft=false --latest
+          # Older days are of no use to anybody: a computer always goes to the newest one.
+          gh release list --limit 200 --json tagName --jq '.[].tagName' | grep '^day-' | sort -t- -k2 -n -r | tail -n +31 | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
+          if [ -f notes.md ]; then gh issue create --title "Day $n: Hyprland is held back" --body-file notes.md; fi
+      - name: Leave a mark
+        # GitHub switches a timed job off when nothing happened in the repository for 60 days.
+        run: |
+          grep -q "NEW DAY" /mnt/robot/report.md || exit 0
+          git config user.name "GlOS robot"; git config user.email "robot@users.noreply.github.com"
+          { date -u +%F; cat /mnt/robot/report.md; } >build/robot/last-night.md
+          git add build/robot/last-night.md
+          git commit -qm "$(tail -1 build/robot/last-night.md | sed 's/^- //')"
+          git push -q

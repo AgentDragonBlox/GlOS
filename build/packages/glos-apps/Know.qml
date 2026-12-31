@@ -1,0 +1,58 @@
+pragma Singleton
+import QtQuick
+
+// What commands do, in plain words. Each is [a short name, one line]; a third word marks the ones to be careful with.
+QtObject {
+    readonly property var all: ({
+        ls: ["Look around", "Lists what is in this folder."], cd: ["Open a folder", "Moves you into a folder. \u201ccd ..\u201d goes back up."], pwd: ["Where am I?", "Shows the folder you are in."],
+        cat: ["Read a file", "Shows the text inside a file."], less: ["Read a long file", "Shows a file page by page. Q closes it."], head: ["Read the start", "Shows the first lines of a file."], tail: ["Read the end", "Shows the last lines of a file."],
+        mkdir: ["Make a folder", "Makes a new, empty folder here."], rmdir: ["Remove an empty folder", "Only works when nothing is in it."], touch: ["Make an empty file", "Or changes the time on one that is there."],
+        cp: ["Copy", "Copies a file. The first name is the original, the second the copy."], mv: ["Move or rename", "Puts a file somewhere else, or gives it another name."],
+        rm: ["Delete for good", "Deletes files at once. They do not go to the trash.", "careful"], ln: ["Make a link", "Makes a second way to reach the same file."],
+        nano: ["Change a text file", "Ctrl+O saves it, Ctrl+X closes it."], vim: ["Change a text file", "For people who know it. Type :q! to get out."], nvim: ["Change a text file", "For people who know it. Type :q! to get out."],
+        echo: ["Repeat", "Prints back what you type."], clear: ["Clear the screen", "Empties the window. Nothing is deleted."], help: ["Help", "Lists the commands to start with."], date: ["Date and time", "Shows today\u2019s date and the time."], cal: ["Calendar", "Shows this month."],
+        history: ["Earlier commands", "Lists what you typed before."], exit: ["Close", "Closes this terminal."], whoami: ["Who am I?", "Shows the name you are signed in with."], id: ["Who am I?", "Shows your name and the groups you are in."],
+        python: ["Run a Python file", "Starts a program written in Python."], python3: ["Run a Python file", "Starts a program written in Python."], pip: ["Python add-ons", "Gets extra parts for Python."], node: ["Run JavaScript", "Starts a program written in JavaScript."], npm: ["JavaScript add-ons", "Gets extra parts for JavaScript projects."],
+        bash: ["Run a script", "Does the commands in a file, one after another."], sh: ["Run a script", "Does the commands in a file, one after another."], source: ["Run a script here", "Does the commands in a file as if you typed them."],
+        gcc: ["Build a C program", "Turns C code into a program."], "g++": ["Build a C++ program", "Turns C++ code into a program."], clang: ["Build a C program", "Turns C code into a program."], make: ["Build a project", "Follows the steps in its Makefile."], cmake: ["Prepare a project", "Gets a project ready to build."], cargo: ["Rust projects", "Builds and runs programs written in Rust."], java: ["Run Java", "Starts a program written in Java."], javac: ["Build Java", "Turns Java code into a program."], gdb: ["Look inside a program", "Runs a program step by step to find mistakes."],
+        git: ["Keep versions", "Remembers every version of a project."],
+        grep: ["Find words", "Shows the lines that have a word in them."], find: ["Find files", "Looks through folders for files."], which: ["Where is it?", "Shows where a program is."], wc: ["Count", "Counts lines, words and letters."], sort: ["Sort lines", "Puts lines in order."], uniq: ["Skip doubles", "Drops lines that repeat."], diff: ["Compare", "Shows what is different between two files."], sed: ["Change text", "Replaces words as text passes through."], awk: ["Pick from text", "Takes columns out of text."], cut: ["Pick from text", "Takes parts out of every line."], xargs: ["Do this for each", "Runs a command for every line it is given."], tee: ["Show and save", "Shows text and writes it to a file too."],
+        tar: ["Pack or unpack", "Works with packed files that end in .tar."], unzip: ["Unpack", "Takes the files out of a .zip."], zip: ["Pack", "Puts files together in a .zip."], bsdtar: ["Pack or unpack", "Works with most kinds of packed files."],
+        curl: ["Get from the web", "Fetches a page or a file from an address."], wget: ["Download", "Saves a file from an address."], ping: ["Is it there?", "Checks whether another computer answers. Ctrl+C stops it."], ssh: ["Work on another computer", "Opens a terminal on a computer somewhere else."], scp: ["Copy to another computer", "Copies files over a safe line."], ip: ["Network addresses", "Shows how this computer is connected."], nmcli: ["Internet connections", "Shows and changes your connections."],
+        top: ["What is running", "Shows what uses the processor. Q closes it."], htop: ["What is running", "Shows what uses the processor. Q closes it."], btop: ["What is running", "Shows what the computer is doing. Q closes it."], ps: ["What is running", "Lists the programs at work."], kill: ["Stop a program", "Ends a program by its number. Unsaved work in it is lost.", "careful"], killall: ["Stop a program", "Ends every program with this name. Unsaved work is lost.", "careful"], pkill: ["Stop a program", "Ends every program that matches. Unsaved work is lost.", "careful"], free: ["Memory", "Shows how much memory is in use."], df: ["Disk space", "Shows how full your disks are."], du: ["Sizes", "Shows how much room folders take."], uptime: ["How long it is on", "Shows since when the computer runs."], lsblk: ["Disks", "Lists the disks in this computer."], uname: ["About the system", "Shows which Linux this is."], fastfetch: ["About this computer", "Shows a summary with a picture."],
+        chmod: ["Who may use it", "Changes who can read, change or run a file."], chown: ["Whose is it", "Gives a file to someone else."], sudo: ["As the owner", "Does the rest with full rights, after your password.", "careful"], su: ["Become someone else", "Signs in as another person here."], passwd: ["Change your password", "Asks the old one first, then the new one."],
+        pacman: ["Apps and parts", "Adds and removes the parts of the system."], flatpak: ["Apps", "Adds and removes apps that keep to themselves."], systemctl: ["Background services", "Starts, stops and checks what runs in the background."], journalctl: ["The computer\u2019s diary", "Shows what happened in the system."],
+        reboot: ["Restart", "Restarts the computer now. Save your work first.", "careful"], shutdown: ["Turn off", "Turns the computer off.", "careful"], poweroff: ["Turn off", "Turns the computer off now. Save your work first.", "careful"],
+        dd: ["Copy a whole disk", "Writes over everything on its target, without asking.", "careful"], mkfs: ["Empty a disk", "Wipes a disk and makes it ready for use.", "careful"], fdisk: ["Divide a disk", "Changes how a disk is divided. Can lose everything on it.", "careful"], parted: ["Divide a disk", "Changes how a disk is divided. Can lose everything on it.", "careful"], mount: ["Connect a disk", "Makes the files on a disk reachable."], umount: ["Disconnect a disk", "Lets go of a disk, so you can take it out."],
+        man: ["The manual", "Explains a command in full. Q closes it."], alias: ["Make a short name", "Gives a long command a short name."], export: ["Set a value", "Sets a value that programs can read."], sleep: ["Wait", "Does nothing for some seconds."], watch: ["Keep looking", "Runs a command again and again. Ctrl+C stops it."], time: ["How long does it take?", "Runs a command and tells how long it took."], "xdg-open": ["Open", "Opens a file in its usual app."], hyprctl: ["Talk to the desktop", "Asks Hyprland things, or tells it what to do."], glos: ["GlOS helper", "Short commands for this computer. Try \u201cglos info\u201d."]
+    })
+    // The second word says more than the first.
+    readonly property var deeper: ({
+        "glos info": ["About this computer", "Shows what this computer is and how it is doing."], "glos update": ["Update GlOS", "Gets the newest version of GlOS and your apps."], "glos install": ["Get an app", "Downloads an app and adds it. Type its name after this."], "glos space": ["What takes up space", "Shows what fills your disk."], "glos help": ["Help", "Lists the commands to start with."],
+        "git status": ["What changed?", "Shows which files are different from the last version."], "git add": ["Pick changes", "Puts files in line for the next version."], "git commit": ["Save a version", "Keeps the picked changes as a new version."], "git push": ["Send your versions", "Sends them to where the project is shared."], "git pull": ["Get the newest", "Fetches what others changed and adds it to yours."], "git clone": ["Get a project", "Downloads a project with all its versions."], "git log": ["Earlier versions", "Lists the versions. Q closes it."], "git diff": ["What changed?", "Shows line by line what is different."], "git checkout": ["Go to a version", "Switches files to another version."], "git switch": ["Change branch", "Moves to another line of work."], "git branch": ["Lines of work", "Lists or makes branches."], "git init": ["Start keeping versions", "Makes this folder a project that git looks after."], "git reset": ["Step back", "Undoes versions. With --hard, changes are lost.", "careful"], "git clean": ["Delete extra files", "Deletes files that git does not know, for good.", "careful"],
+        "systemctl status": ["How is it doing?", "Shows whether a service runs, and its last words."], "systemctl restart": ["Restart a service", "Stops it and starts it again."], "systemctl stop": ["Stop a service", "Stops it until the next start.", "careful"], "systemctl poweroff": ["Turn off", "Turns the computer off now. Save your work first.", "careful"], "systemctl reboot": ["Restart", "Restarts the computer now. Save your work first.", "careful"],
+        "flatpak install": ["Get an app", "Downloads an app and adds it."], "npm install": ["Get what it needs", "Downloads the parts this project uses."], "pip install": ["Get an add-on", "Downloads an extra part for Python."]
+    })
+    function tell(line: string): var {
+        // Of several commands in a row, the one being typed.
+        const now = line.split(/\|\||&&|[|;]/).pop().trim().replace(/^(\w+=\S*\s+)+/, "");
+        let words = now.split(/\s+/);
+        const owner = words[0] === "sudo" && words.length > 1 && words[1] !== "";
+        if (owner) words = words.slice(1).filter((w, n) => n > 0 || !w.startsWith("-"));
+        const [a, b] = words;
+        if (!a) return null;
+        let hit = deeper[a + " " + b];
+        if (!hit && a === "pacman" && b) {
+            if (/^-S[yuc]*u/.test(b)) hit = ["Update everything", "Gets the newest version of all parts. \u201cglos update\u201d does the same."];
+            else if (/^-Ss/.test(b)) hit = ["Look for an app", "Searches everything that can be added."];
+            else if (/^-S/.test(b)) hit = ["Add an app", "Downloads it and puts it on this computer."];
+            else if (/^-R/.test(b)) hit = ["Remove an app", "Takes it off this computer.", "careful"];
+            else if (/^-Q/.test(b)) hit = ["What is here", "Shows what is on this computer."];
+        }
+        if (a === "rm" && words.some(w => /^-\w*[rR]/.test(w))) hit = ["Delete a whole folder", "Deletes it and everything in it, for good.", "careful"];
+        if (!hit && a.startsWith("mkfs")) hit = all.mkfs;
+        if (!hit && /^(\.?\.?|~)?\//.test(a)) hit = ["Run this program", "Starts \u201c" + a.split("/").pop() + "\u201d."];
+        hit = hit ?? all[a];
+        return hit && owner ? [hit[0] + ", as the owner", hit[1], "careful"] : hit ?? null;
+    }
+}

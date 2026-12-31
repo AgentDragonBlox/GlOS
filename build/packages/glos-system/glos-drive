@@ -1,0 +1,43 @@
+#!/bin/bash
+# Drives that GlOS did not make: Windows' own, those of another Linux, and sticks. Files calls this for the person who is signed in.
+#   open DEVICE     puts it under /run/media. For a locked one (BitLocker, or the lock of Linux) the password or recovery key comes by stdin
+#   close DEVICE    lets go of it, and locks it again
+# Says "at PLACE", and "only asleep" or "only damaged" when nothing may be changed there. Ends with 3 when it is locked and there
+# was no password, with 4 when the password was wrong, and with 1 when it cannot be opened.
+# udisks does the work. 50-glos-drives.rules lets the owner of the computer open the drives inside it without a password.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C.UTF-8
+device=${2:-}
+[[ $device =~ ^/dev/[A-Za-z0-9/_-]+$ && -b $device ]] || exit 1
+kind() { lsblk -dnro FSTYPE "$1"; }
+inside() { lsblk -nrpo NAME,TYPE "$1" | awk '$2 == "crypt" { print $1; exit }'; } # what an open lock leads to
+place() { { findmnt -nro TARGET "$1" || true; } | head -1 | xargs -0 printf %b; }
+locked=
+case $(kind "$device") in BitLocker | crypto_LUKS) locked=$device; device=$(inside "$device") ;; esac
+
+case ${1:-} in
+open)
+	if [[ -z $device ]]; then
+		IFS= read -r word || [[ -n ${word:-} ]] || exit 3
+		[[ -n $word ]] || exit 3
+		printf %s "$word" | udisksctl unlock -b "$locked" --key-file /dev/stdin >/dev/null || exit 4
+		unset word
+		udevadm settle -t 5 || true
+		device=$(inside "$locked")
+		[[ -n $device ]] || exit 1
+	fi
+	at=$(place "$device")
+	if [[ -n $at ]]; then echo "at $at"; exit; fi
+	# Writing to a drive that a sleeping Windows still has in mind destroys files.
+	state=fine
+	case $(kind "$device") in ntfs | exfat | vfat) state=$(pkexec --disable-internal-agent /usr/lib/glos/glos-drive-look "$device") || state=damaged ;; esac
+	if [[ $state == fine ]] && ! udisksctl mount -b "$device" >/dev/null; then state=damaged; fi
+	[[ $state == fine ]] || { udisksctl mount -b "$device" -o ro >/dev/null && echo "only $state"; } || exit 1
+	echo "at $(place "$device")"
+	;;
+close)
+	[[ -z $device || -z $(place "$device") ]] || udisksctl unmount -b "$device" >/dev/null
+	[[ -z $locked || -z $device ]] || udisksctl lock -b "$locked" >/dev/null
+	;;
+*) exit 1 ;;
+esac

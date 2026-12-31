@@ -1,0 +1,18 @@
+#!/bin/bash
+# The desktop of whoever signed in, or with "greeter" the screen to sign in on. What it says goes to the journal, not over the picture.
+shopt -s extglob
+screens=()
+for at in /sys/class/drm/card*-*; do
+	[[ $(<"$at/status") == connected ]] || continue
+	read -r mode <"$at/modes" && [[ $mode =~ ^[0-9]+x[0-9]+$ ]] && screens+=("${at##*/card+([0-9])-}" "$mode")
+done 2>/dev/null
+export GLOS_SCREENS="${screens[*]}"
+cards=$(/usr/lib/glos/glos-cards 2>/dev/null)
+[[ -z $cards ]] || export AQ_DRM_DEVICES=$cards
+# Inside VMware, Hyprland trips over the graphics driver there and 3D programs stay black. This helps it over that spot.
+[[ $(systemd-detect-virt 2>/dev/null) != vmware || ! -f /usr/lib/glos/glos-vmware.so ]] || export LD_PRELOAD=/usr/lib/glos/glos-vmware.so
+[[ ${1:-} != greeter ]] || exec systemd-cat -t glos-sign-in start-hyprland -- --config /usr/share/glos/greeter.lua
+{ echo yes >/run/glos-up/tried; } 2>/dev/null
+# The desktop only notices new apps in a folder that was there when it started. Without this, somebody's first Windows app only shows up after signing in again.
+mkdir -p "${XDG_DATA_HOME:-$HOME/.local/share}"/{applications,icons/hicolor}
+exec systemd-cat -t glos-session start-hyprland -- --config /usr/share/glos/hyprland.lua

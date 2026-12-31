@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Your folders and files
+Exec=glos-files %U
+Icon=/usr/share/glos/shell/icons/icon-files.png
+Categories=System;FileManager;
+StartupWMClass=glos-files
+MimeType=inode/directory;
+Keywords=folder;explorer;manager;

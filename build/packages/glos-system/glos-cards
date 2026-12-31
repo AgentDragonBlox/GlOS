@@ -1,0 +1,15 @@
+#!/bin/bash
+# The graphics cards the desktop should draw with, for AQ_DRM_DEVICES. It says nothing when all of them are fine.
+# A laptop's second card often has no screen of its own (class 0302 or 0380). Left alone, it can sleep until a game asks for it.
+drm=${GLOS_DRM:-/sys/class/drm}
+use=() skip=0
+for card in "$drm"/card*; do
+	[[ ${card##*/} =~ ^card[0-9]+$ ]] || continue
+	case $(cat "$card/device/class" 2>/dev/null) in
+	0x0300*) use+=("/dev/dri/${card##*/}") ;;
+	0x03*) skip=1 ;;
+	*) exit 0 ;; # something unusual: leave the choice to the desktop
+	esac
+done
+((skip && ${#use[@]})) && (IFS=:; echo "${use[*]}")
+exit 0

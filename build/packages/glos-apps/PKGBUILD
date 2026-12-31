@@ -1,0 +1,46 @@
+# The GlOS apps: Files, Terminal, Calculator, System monitor and Calendar. Settings is part of glos-shell.
+
+pkgname=glos-apps
+pkgver=0.6.1
+pkgrel=2
+pkgdesc='The apps that come with GlOS'
+arch=(x86_64)
+license=(GPL-3.0-or-later)
+depends=('glos-ui>=0.11.2' glos-shell hwdata qt6-declarative qt6-svg gcc-libs libarchive util-linux xdg-utils glib2 desktop-file-utils shared-mime-info
+	xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland kholidays bubblewrap poppler ffmpegthumbnailer qt6-imageformats gnome-text-editor loupe celluloid)
+makedepends=(cmake)
+options=(!debug)
+source=(CMakeLists.txt terminal.bash mimeapps.list
+	Calculator.qml Calendar.qml FileArt.qml FileItem.qml Files.qml Know.qml Monitor.qml Terminal.qml Unlock.qml VolumeSheet.qml Windows.qml days.cpp days.h feasts.cpp feasts.h still.cpp still.h
+	diary.cpp diary.h exe.cpp exe.h folder.cpp folder.h glos-calculator.desktop glos-calendar.desktop glos-files.desktop
+	glos-monitor.desktop glos-terminal.desktop glos.cpp kinds.cpp kinds.h load.cpp load.h main.cpp main-sums.cpp mover.cpp mover.h
+	picker.cpp picker.h glos-picker.service glos.portal org.freedesktop.impl.portal.desktop.glos.service portals.conf
+	probe.cpp probe.h safe.cpp safe.h screen.cpp screen.h shells.cpp shells.h sums.cpp sums.h test-calendar.cpp
+	test-exe.cpp test-files.cpp test-probe.cpp test-sums.cpp test-terminal.cpp vt.cpp vt.h winapps.cpp winapps.h)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP 
+SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
+
+build() {
+	cmake -S . -B out -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+	cmake --build out
+}
+
+check() {
+	ctest --test-dir out --output-on-failure -j4
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install out
+	# One program; the name it is started by says which app it is.
+	for app in files picker terminal calculator monitor calendar windows; do
+		ln -s glos-app "$pkgdir/usr/bin/glos-$app"
+	done
+	install -Dm644 terminal.bash -t "$pkgdir/usr/share/glos/"
+	install -Dm644 ./*.desktop -t "$pkgdir/usr/share/applications/"
+	install -Dm644 mimeapps.list -t "$pkgdir/etc/xdg/"
+	# Other apps choose their files in Files.
+	install -Dm644 glos-picker.service -t "$pkgdir/usr/lib/systemd/user/"
+	install -Dm644 org.freedesktop.impl.portal.desktop.glos.service -t "$pkgdir/usr/share/dbus-1/services/"
+	install -Dm644 glos.portal -t "$pkgdir/usr/share/xdg-desktop-portal/portals/"
+	install -Dm644 portals.conf -t "$pkgdir/etc/xdg/xdg-desktop-portal/"
+}

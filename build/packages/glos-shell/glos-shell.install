@@ -1,0 +1,8 @@
+# Flathub's address comes with flatpak. It is taken up the first time the owner of the computer looks, so do that now.
+# The folder has to be there before the first app, or the desktop does not notice that app.
+post_install() {
+	systemctl enable greetd.service 2>/dev/null || true # signing in
+	mkdir -p /var/lib/flatpak/exports/share/{applications,icons}
+	flatpak remotes --system >/dev/null 2>&1 || true
+}
+post_upgrade() { post_install; }

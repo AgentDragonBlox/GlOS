@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>GlOS</vendor>
+  <!-- It says one word about a drive and changes nothing, so it needs no password. -->
+  <action id="org.glos.drive.look">
+    <description>See whether Windows is asleep</description>
+    <message>GlOS wants to see whether Windows is asleep on this drive.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/glos/glos-drive-look</annotate>
+  </action>
+</policyconfig>

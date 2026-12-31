@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Bringing the start-up menu up to date...
+When = PostTransaction
+Exec = /usr/lib/glos/glos-copies after

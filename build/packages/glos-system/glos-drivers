@@ -1,0 +1,71 @@
+#!/bin/bash
+# The drivers this computer needs, by the cards and the processor in it.
+#   list      their packages, one per line
+#   install   gets the ones that are missing
+# With GLOS_PACMAN set to a file for pacman, they come from there and not from the internet: the installer uses that.
+# mesa comes with the desktop, so every card shows a picture before this has run.
+export LC_ALL=C.UTF-8
+devices=${GLOS_DEVICES:-/sys/bus/pci/devices}
+cpu=${GLOS_CPU:-/proc/cpuinfo}
+early=/etc/mkinitcpio.conf.d/glos-nvidia.conf
+
+cards() { # "vendor device" of everything that draws
+	local d
+	for d in "$devices"/*; do
+		[[ -r $d/class && $(<"$d/class") == 0x03* ]] && echo "$(<"$d/vendor") $(<"$d/device")"
+	done
+}
+new() { ((0x${1#0x} >= 0x1e00)); } # NVIDIA's own driver knows the cards from 2018 on: GTX 16, RTX 20 and later
+
+list() {
+	local vendor device cards; cards=$(cards)
+	while read -r vendor device; do
+		case $vendor in
+		0x1002) printf '%s\n' vulkan-radeon lib32-vulkan-radeon ;;
+		0x8086) printf '%s\n' vulkan-intel lib32-vulkan-intel intel-media-driver ;;
+		0x10de)
+			if new "$device"; then
+				printf '%s\n' nvidia-open nvidia-open-lts nvidia-utils lib32-nvidia-utils libva-nvidia-driver
+				(($(wc -l <<<"$cards") > 1)) && echo nvidia-prime # a second, saving card beside it
+			else
+				printf '%s\n' vulkan-nouveau lib32-vulkan-nouveau
+			fi
+			;;
+		esac
+	done <<<"$cards"
+	# Real computers also need the small programs that run inside their parts. One inside another computer does not.
+	if ! grep -qm1 '^flags.* hypervisor' "$cpu"; then
+		printf '%s\n' linux-firmware sof-firmware
+		grep -qm1 GenuineIntel "$cpu" && echo intel-ucode
+		grep -qm1 AuthenticAMD "$cpu" && echo amd-ucode
+	fi
+}
+
+# With only an NVIDIA card, its driver has to be there from the first moment, or the boot screen starts late.
+ready() {
+	local cards; cards=$(cards)
+	if [[ $cards == "0x10de "* && $cards != *$'\n'* ]] && new "${cards#* }"; then
+		echo 'MODULES+=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)' >"$early"
+	else
+		rm -f /etc/mkinitcpio.conf.d/glos-nvidia.conf
+	fi
+}
+
+case ${1:-} in
+list) list | awk '!seen[$0]++' ;;
+ready) ready ;;
+install)
+	mapfile -t want < <(list | awk '!seen[$0]++')
+	((${#want[@]})) || exit 0
+	ready
+	[[ -n ${GLOS_PACMAN:-} ]] || exec pacman -S --needed --noconfirm "${want[@]}"
+	# What the USB stick does not have comes with the first update.
+	pacman --config "$GLOS_PACMAN" -Sy --noconfirm >/dev/null
+	have=$(pacman --config "$GLOS_PACMAN" -Slq)
+	here=()
+	for name in "${want[@]}"; do if grep -qxF "$name" <<<"$have"; then here+=("$name"); elif ! pacman -Qq "$name" &>/dev/null; then echo "later: $name"; fi; done
+	((${#here[@]})) || exit 0
+	exec pacman --config "$GLOS_PACMAN" -S --needed --noconfirm "${here[@]}"
+	;;
+*) echo "glos-drivers list | install" >&2; exit 2 ;;
+esac

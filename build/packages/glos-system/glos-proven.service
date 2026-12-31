@@ -1,0 +1,6 @@
+[Unit]
+Description=The desktop is up: this version of GlOS works
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glos/glos-copies proven

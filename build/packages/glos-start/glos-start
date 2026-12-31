@@ -1,0 +1,70 @@
+#!/bin/bash
+# Puts what the computer starts from onto the start-up partition, and keeps it right. Changes nothing when it is right already.
+#   EFI/BOOT/BOOTX64.EFI   the starter that Microsoft signed (shim), so Secure Boot can stay on. It starts:
+#   EFI/BOOT/grubx64.efi   the choice between GlOS and Windows when there is a Windows, otherwise the GlOS start-up menu
+#   EFI/BOOT/mmx64.efi     asks once whether GlOS may be trusted
+#   EFI/GlOS               the GlOS start-up menu (Limine). glos-copies writes what is in it
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C.UTF-8
+umask 022
+from=/usr/share/glos/start
+to=/boot/EFI
+mountpoint -q /boot && [[ $(findmnt -no FSTYPE /boot) == vfat ]] || exit 0
+
+put() { # file, place: whole or not at all, even if the power fails
+	cmp -s "$1" "$2" && return 0
+	mkdir -p "${2%/*}"
+	cp "$1" "$2.new" && sync -f "$2.new" && mv "$2.new" "$2" && sync -f "$2"
+}
+WIN='/EFI/Microsoft/Boot/bootmgfw.efi'
+has_windows() { # a start-up partition: does Windows start from it?
+	local dir found=1
+	[[ -b $1 && $1 != "$(findmnt -no SOURCE /boot)" ]] || return 1
+	dir=$(findmnt -nro TARGET "$1" | head -1)
+	if [[ -n $dir ]]; then [[ -f $dir$WIN ]]; return; fi
+	dir=$(mktemp -d /run/glos-look.XXXX)
+	if mount -t vfat -o ro "$1" "$dir" 2>/dev/null; then [[ ! -f $dir$WIN ]] || found=0; umount "$dir"; fi
+	rmdir "$dir"
+	return $found
+}
+windows() { # how to start it: "number 0003", or "part GUID" when the computer itself has no entry for it
+	local line guid node
+	while read -r line; do
+		[[ $line =~ ^Boot([0-9A-Fa-f]{4}).*GPT,([0-9A-Fa-f-]{36}),.*[Bb][Oo][Oo][Tt][Mm][Gg][Ff][Ww]\.[Ee][Ff][Ii] ]] || continue
+		guid=${BASH_REMATCH[2],,}
+		if has_windows "$(readlink -f "/dev/disk/by-partuuid/$guid")"; then echo "number ${BASH_REMATCH[1]}"; return; fi
+	done < <(efibootmgr -v 2>/dev/null)
+	while read -r node guid; do
+		if has_windows "$node"; then echo "part $guid"; return; fi
+	done < <(lsblk -nrpo NAME,PARTUUID,PARTTYPE | awk 'tolower($3) == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" { print $1, $2 }')
+}
+choice() { # the settings of the choice
+	cat "$from/choice.conf"
+	printf '\nmenuentry "GlOS" {\n\ticon EFI/BOOT/choice/glos.png\n\tloader EFI/GlOS/BOOTX64.EFI\n\tgraphics on\n}\n'
+	# The line under the pictures says this name as it is, or with "Enter starts" before it when Windows has no number.
+	printf '\nmenuentry "%s" {\n\ticon EFI/BOOT/choice/windows.png\n' "$([[ $1 == part ]] || echo 'Enter starts ')Windows"
+	case $1 in
+	# The computer restarts straight into Windows, as if GlOS was not there. BitLocker asks for its recovery key otherwise.
+	number) printf '\tfirmware_bootnum %s\n' "$2" ;;
+	part) printf '\tvolume %s\n\tloader %s\n\tgraphics on\n' "$2" "$WIN" ;;
+	esac
+	echo '}'
+}
+
+put $from/mmx64.efi $to/BOOT/mmx64.efi
+put $from/GlOS-key.cer /boot/GlOS-key.cer
+put $from/menu.efi $to/GlOS/BOOTX64.EFI
+[[ -f $to/GlOS/limine.conf ]] || { [[ -f $to/BOOT/limine.conf ]] && cp $to/BOOT/limine.conf $to/GlOS/limine.conf || touch $to/GlOS/limine.conf; }
+read -r kind which < <(windows) || kind=
+if [[ -n $kind ]]; then
+	for file in $from/choice/*; do put "$file" "$to/BOOT/choice/${file##*/}"; done
+	choice "$kind" "$which" >/run/glos-choice.conf
+	put /run/glos-choice.conf $to/BOOT/refind.conf
+	put $from/choice.efi $to/BOOT/grubx64.efi
+	rm -f $to/BOOT/limine.conf
+else
+	put $to/GlOS/limine.conf $to/BOOT/limine.conf
+	put $from/menu.efi $to/BOOT/grubx64.efi
+	rm -rf $to/BOOT/choice $to/BOOT/refind.conf $to/BOOT/vars
+fi
+put $from/shimx64.efi $to/BOOT/BOOTX64.EFI

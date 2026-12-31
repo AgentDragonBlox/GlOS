@@ -1,0 +1,88 @@
+import GlOS
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Services.UPower
+
+SetPage {
+    id: page
+    title: "Battery"
+    help: !Machine.hasBattery ? "This computer has no battery. It runs from the socket." : Machine.charging ? "Plugged in." : "Not plugged in."
+    property int limit: 0 // what the battery stops at, or 0 when it cannot be told to
+    Process {
+        id: look
+        running: true
+        command: ["sh", "-c", "cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -n 1"]
+        stdout: StdioCollector { onStreamFinished: page.limit = Number(text) || 0 }
+    }
+    Process { id: tell; onExited: look.running = true }
+
+    Rectangle {
+        visible: Machine.hasBattery
+        width: parent.width; height: 78
+        radius: 13
+        color: Tone.card
+        Slab {
+            id: tube
+            x: 18; y: 16
+            width: parent.width - 36 - 9 - 20 - words.width; height: 46
+            radius: 15
+            high: Tone.well
+            dent: Qt.vector3d(2, 5, 0.35)
+            ring: Qt.vector2d(1, 0.35)
+            Slab {
+                x: 4; y: 4
+                width: Math.max(22, (tube.width - 8) * Machine.charge / 100); height: 38
+                radius: 11
+                glossy: true
+                readonly property bool low: Machine.charge <= 15 && !Machine.charging
+                high: low ? "#ffb59c" : "#c4f59c"; upper: low ? "#ea5a3a" : "#63c94b"; lower: low ? "#cf3c1f" : "#37a833"; base: low ? "#f58a6a" : "#7fdc5c"
+                lit: Qt.vector3d(1, 1, 0.9)
+            }
+            Rectangle {
+                x: 10; y: 5; width: parent.width - 20; height: 14; radius: 8
+                gradient: Gradient {
+                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0.65) }
+                    GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0.08) }
+                }
+            }
+        }
+        Rectangle { x: tube.x + tube.width + 3; y: 30; width: 6; height: 18; radius: 3; color: Tone.night ? "#5b7690" : "#8fa9bd" }
+        Column {
+            id: words
+            anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter }
+            width: Math.max(96, left.implicitWidth)
+            PageText { size: 26; strong: true; font.letterSpacing: -0.5; text: Machine.charge + "%" }
+            PageText { id: left; faint: true; wrapMode: Text.NoWrap; text: Machine.left || (Machine.charging ? "Charging" : "Working out the time") }
+        }
+    }
+    SetGroup {
+        SetRow {
+            name: "Power"
+            help: Machine.hasBattery ? "Saver lasts longest. Fast suits games." : "Saver is cool and quiet. Fast suits games."
+            Choice {
+                name: "Power"
+                options: [{ value: PowerProfile.PowerSaver, name: "Saver" }, { value: PowerProfile.Balanced, name: "Balanced" }, ...(PowerProfiles.hasPerformanceProfile ? [{ value: PowerProfile.Performance, name: "Fast" }] : [])]
+                value: PowerProfiles.profile
+                onPicked: v => PowerProfiles.profile = v
+            }
+        }
+        SetRow { visible: Machine.hasBattery; name: "Save power when it runs low"; help: "From 20% down, until you plug in."; Flip { name: "Save power when it runs low"; on: Settings.all.saveLow ?? true; onUsed: Settings.set("saveLow", !on) } }
+        SetRow { visible: Machine.hasBattery; name: "Lighter glass on battery"; help: "Glass shows the wallpaper, not the windows behind it."; Flip { name: "Lighter glass on battery"; on: Settings.all.glassLight ?? true; onUsed: Settings.set("glassLight", !on) } }
+        SetRow { visible: page.limit > 0; name: "Stop charging at 80%"; help: "Keeps the battery healthy for longer."; Flip { name: "Stop charging at 80%"; on: page.limit <= 80; onUsed: { tell.command = ["pkexec", "--disable-internal-agent", "/usr/lib/glos/glos-admin", "charge", on ? "100" : "80"]; tell.running = true; } } }
+    }
+    SetGroup {
+        title: "When you are away"
+        SetRow {
+            name: "Screen off"
+            help: "Films and games keep it on."
+            Choice { name: "Screen off"; options: [{ value: 5, name: "5 min" }, { value: 10, name: "10 min" }, { value: 30, name: "30 min" }, { value: 0, name: "Never" }]; value: Settings.all.screenOff ?? (Machine.virtual ? 0 : 10); onPicked: v => Settings.set("screenOff", v) }
+        }
+        SetRow {
+            name: "Sleep"
+            help: "Apps stay open. Uses almost no power."
+            Choice { name: "Sleep"; options: [{ value: 15, name: "15 min" }, { value: 30, name: "30 min" }, { value: 60, name: "1 hour" }, { value: 0, name: "Never" }]; value: Settings.all.sleepAfter ?? (Machine.virtual ? 0 : 30); onPicked: v => Settings.set("sleepAfter", v) }
+        }
+        SetRow { name: "Lock when you come back"; help: "Asks for your password. Windows key + L locks at once."; Flip { name: "Lock when you come back"; on: Settings.all.lockBack ?? true; onUsed: Settings.set("lockBack", !on) } }
+    }
+}

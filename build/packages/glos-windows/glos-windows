@@ -1,0 +1,278 @@
+#!/bin/bash
+# Windows apps. Each lives in a place of its own, with its own copy of what Wine makes of Windows. It sees that place and
+# the person's folders (Documents, Downloads and so on), and nothing else of theirs. Wine alone would show it everything.
+#   setup ID FILE NAME     installs an app. Says "new<TAB>ENTRY<TAB>NAME" for each one that comes into the start menu
+#   once ID FILE NAME      runs a program that needs no installing
+#   keep ID FILE NAME PNG  puts such a program into the start menu
+#   start ID NUMBER        what the start menu runs
+#   ready                  makes the copy that every new place starts from
+#   list                   ENTRY<TAB>ID<TAB>bytes
+#   remove ID              takes an app away with its place
+#
+# What an app can write to lies in "room". Everything beside that is ours, and nothing found in the room is followed out of it.
+set -uo pipefail
+umask 077
+share=${XDG_DATA_HOME:-$HOME/.local/share}
+all=$share/glos/windows
+apps=$share/applications
+icons=$share/icons/hicolor/256x256/apps
+inside=/usr/lib/glos/glos-windows-inside
+fail() { echo "$1" >&2; exit "${2:-1}"; }
+
+[[ ${1:-} =~ ^(setup|once|keep|start|remove)$ ]] && { [[ ${2:-} =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]] || fail "not a name for a place"; }
+home=$all/${2:-} added=() shown=
+
+# ---- The box around an app: box HOME-OF-THE-PLACE [folder to show] [ro]
+box() {
+	local at=$1 show=${2:-} how=(--bind) run=${XDG_RUNTIME_DIR:-/run/user/$UID} d real folders=() links=
+	[[ ${3:-} == ro ]] && how=(--ro-bind)
+	for d in DESKTOP:Desktop DOCUMENTS:Documents DOWNLOAD:Downloads MUSIC:Music PICTURES:Pictures VIDEOS:Videos; do
+		real=$(xdg-user-dir "${d%:*}" 2>/dev/null)
+		[[ -d $real && $real == "$HOME"/?* && ! $real -ef $HOME ]] || continue
+		folders+=(--bind "$real" "$real"); links+=${d#*:}=$real$'\n'
+		[[ $show/ != "$real"/* ]] || show= # it is reached anyway, and may be written to
+	done
+	if [[ -n $show ]]; then
+		if [[ -d $show && $HOME/ != "$show"/* ]]; then show=("${how[@]}" "$show" "$show"); else show=(); fi
+	else show=(); fi
+	local args=(
+		--unshare-user --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session
+		--ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/bin /sbin --symlink usr/lib /lib --symlink usr/lib /lib64
+		--proc /proc --dev /dev --ro-bind /sys /sys --tmpfs /tmp --tmpfs /run --dir "$run"
+		--ro-bind-try /run/systemd/resolve /run/systemd/resolve --ro-bind-try /run/NetworkManager/resolv.conf /run/NetworkManager/resolv.conf
+		--ro-bind-try "$run/pulse" "$run/pulse" --ro-bind-try "$run/pipewire-0" "$run/pipewire-0"
+		--tmpfs "$HOME" "${folders[@]}" "${show[@]}"
+		--ro-bind "$at/pipes" "$at/pipes" --bind "$at/room" "$at/room"
+	)
+	for d in /dev/dri /dev/ntsync /dev/input /dev/nvidia*; do [[ -e $d ]] && args+=(--dev-bind "$d" "$d"); done
+	for d in /dev/hidraw*; do [[ -r $d && -w $d ]] && args+=(--dev-bind "$d" "$d"); done # game controllers, which the person may use
+	local env=(HOME="$HOME" USER="${USER:-$(id -un)}" LANG="${LANG:-C.UTF-8}" PATH=/usr/lib/glos/windows:/usr/bin XDG_RUNTIME_DIR="$run"
+		WINEPREFIX="$at/room/prefix" XDG_DATA_HOME="$at/room/share" XDG_CACHE_HOME="$at/room/cache"
+		WINEDEBUG="${GLOS_WINE_TELL:--all}" GLOS_PLACE="$at" GLOS_FOLDERS="$links")
+	for d in LC_ALL LC_TIME LC_NUMERIC LC_MONETARY LC_PAPER LC_MEASUREMENT TZ __NV_PRIME_RENDER_OFFLOAD __GLX_VENDOR_LIBRARY_NAME; do [[ -n ${!d:-} ]] && env+=("$d=${!d}"); done
+	# DXVK draws Direct3D with Vulkan, which needs a real graphics card. Without one, Wine's own way is slower but works.
+	if [[ ${GLOS_DXVK:-$(glos-windows --vulkan 2>/dev/null)} == yes ]]; then env+=(WINEDLLOVERRIDES="winemenubuilder.exe=d;d3d8,d3d9,d3d10core,d3d11,dxgi=n,b"); else
+		env+=(WINEDLLOVERRIDES="winemenubuilder.exe=d;d3d8,d3d9,d3d10core,d3d11,dxgi=b")
+		# In a virtual machine Wine's way stops with an error on the pretend graphics card. There the processor draws.
+		[[ $(cat /sys/class/drm/card*/device/vendor 2>/dev/null) != 0x15ad ]] || env+=(LIBGL_ALWAYS_SOFTWARE=1)
+	fi
+	# By way of X, like Steam: there Wine leaves the title bar to GlOS. With Wayland it draws a second one of its own.
+	# Nothing is shown while a place is made.
+	if [[ ${4:-} != make ]]; then
+		d=$(timeout 2 hyprctl monitors 2>/dev/null | awk '$1 == "scale:" && $2 > most { most = $2 } END { if (most) print int(96 * most + 0.5) }')
+		args+=(--ro-bind-try /tmp/.X11-unix /tmp/.X11-unix); env+=(DISPLAY="${DISPLAY:-:0}" GLOS_DPI="$d")
+	fi
+	bwrap "${args[@]}" --chdir "$at/room" --clearenv --setenv PWD "$at/room" env -i "${env[@]}" "$inside" "${@:4}"
+}
+pipes() { mkdir -p "$1/pipes" "$1/room"; for p in ask out; do [[ -p $1/pipes/$p ]] || mkfifo "$1/pipes/$p"; done; }
+words() { local w out=(); for w; do out+=("$(printf %s "$w" | base64 -w0)"); done; echo "${out[*]}"; }
+
+# ---- The copy that new places start from. Made again when Wine, or what we change in it, is a new version.
+fresh() {
+	local now; now="$(wine --version 2>/dev/null) $(cat /usr/share/glos/windows/version)"
+	exec {making}>"$all/.making"; flock "$making"
+	if [[ ! -f $all/.fresh/made || $(<"$all/.fresh/made") != "$now" ]]; then
+		rm -rf "${all:?}/.fresh"; pipes "$all/.fresh"
+		box "$all/.fresh" "" "" make || fail "Windows apps could not be made ready."
+		echo "$now" >"$all/.fresh/made"
+	fi
+	flock -u "$making"
+}
+place() { # a new one takes no time and hardly any room: the disk keeps one copy until something in it changes
+	[[ ! -d $home/room/prefix/drive_c ]] || return 0
+	fresh
+	rm -rf "${home:?}"; mkdir -p "$home"
+	cp -a --reflink=auto "$all/.fresh/room" "$home/room" || { rm -rf "${home:?}"; fail "There is not enough room on the disk." 4; }
+	pipes "$home"; mkdir -p "$home/entries"
+}
+
+# ---- The start menu
+entry() { # NUMBER NAME CLASS PNG. Number 0 is not for the start menu: it gives an installer its name and picture in the taskbar
+	local id=glos-windows-${home##*/}-$1
+	mkdir -p "$apps" "$icons"
+	[[ -n $4 ]] && cp --remove-destination -- "$4" "$icons/$id.png" && chmod 644 "$icons/$id.png"
+	{
+		printf '[Desktop Entry]\nType=Application\nName=%s\nComment=Windows app\nExec=/usr/lib/glos/glos-windows start %s %s\n' "${2//\\/}" "${home##*/}" "$1"
+		[[ -f $icons/$id.png ]] && echo "Icon=$icons/$id.png" || echo "Icon=glos-windows-app"
+		[[ $3 =~ ^[A-Za-z0-9._+\ ()-]{1,80}$ ]] && echo "StartupWMClass=$3"
+		[[ $1 != 0 ]] || echo "NoDisplay=true"
+		echo "Categories=X-GlOS-Windows;"
+	} >"$apps/.$id.new" && chmod 644 "$apps/.$id.new" && mv "$apps/.$id.new" "$apps/$id.desktop"
+	[[ $1 != 0 ]] || return 0
+	added+=("$id")
+	printf 'new\t%s\t%s\n' "$id" "$2"
+}
+passing() { # FILE: for as long as it runs
+	local png class=${1##*/}; [[ ${class,,} != *.msi ]] || class=msiexec.exe
+	png=$(mktemp); glos-windows --icon "$1" "$png" 2>/dev/null || { rm -f "$png"; png=; }
+	entry 0 "$(cat "$home/name" 2>/dev/null || echo "Windows app")" "${class,,}" "$png"
+	[[ -z $png ]] || rm -f "$png"
+}
+within() { local a; a=$(realpath -e -- "$1" 2>/dev/null) && [[ $a == "$(realpath -e "$home/room")"/* ]]; } # and not a link to somewhere else
+next() { local n=1; while [[ -e $home/entries/$n ]]; do ((n++)); done; echo $n; }
+gone() { rm -f "$home/entries/$1" "$apps/glos-windows-${home##*/}-$1.desktop" "$icons/glos-windows-${home##*/}-$1.png"; }
+collect() { # [last]: what the installer put into Windows' own start menu
+	local c=$home/room/prefix/drive_c root lnk name rel class n f png who=${USER:-$(id -un)}
+	declare -A had=()
+	for f in "$home"/entries/*; do [[ -f $f ]] || continue; rel=$(<"$f"); [[ $rel == lnk:* ]] && had[${rel#lnk:}]=${f##*/}; done
+	for rel in "${!had[@]}"; do [[ -f $home/room/$rel ]] || { gone "${had[$rel]}"; unset "had[$rel]"; }; done
+	for root in "$c/ProgramData/Microsoft/Windows/Start Menu/Programs" "$c/users/$who/AppData/Roaming/Microsoft/Windows/Start Menu/Programs" ${1:+"$c/users/Public/Desktop" "$c/users/$who/Desktop"}; do
+		within "$root" || continue
+		# A shortcut on the Windows desktop only counts when there is nothing in the start menu.
+		[[ $root == */Desktop && ${#had[@]} -gt 0 ]] && continue
+		while IFS= read -r -d '' lnk; do
+			name=${lnk##*/}; name=${name%.[lL][nN][kK]}; rel=${lnk#"$home/room/"}
+			[[ -z ${had[$rel]:-} && $lnk != *[[:cntrl:]]* ]] || continue
+			[[ ${name,,} =~ (^|[^a-z])(uninstall|uninst|remove|readme|read\ me|help|manual|documentation|docs|license|licence|website|web\ site|home\ ?page|what.s\ new|release\ notes|changelog|faq|support)([^a-z]|$) ]] && continue
+			[[ $lnk == */StartUp/* || $lnk == */Startup/* ]] && continue
+			png=$(mktemp)
+			class=$(glos-windows --link "$c" "$lnk" "$png" 2>/dev/null) || { rm -f "$png"; continue; } # not to a program that is there
+			[[ -s $png ]] || { rm -f "$png"; png=; }
+			n=$(next); printf 'lnk:%s' "$rel" >"$home/entries/$n"; had[$rel]=$n
+			entry "$n" "$name" "$class" "$png"
+			[[ -z $png ]] || rm -f "$png"
+		done < <(find -P "$root" -maxdepth 4 -type f -iname '*.lnk' -print0 2>/dev/null)
+	done
+	# Some put themselves nowhere. Then it is the largest program that came with it.
+	if [[ -n ${1:-} && ${#had[@]} == 0 && -f $home/setup ]] && within "$c"; then
+		f=$(find -P "$c/Program Files" "$c/Program Files (x86)" "$c/users" -type f -iname '*.exe' -newer "$home/setup" -printf '%s\t%p\n' 2>/dev/null |
+			grep -viE '/(unins|setup|install|update|crash|vc_?redist|dotnet|dxsetup)[^/]*$|/(Internet Explorer|Windows Media Player|Windows NT)/|/Temp/' | sort -rn | head -1 | cut -f2)
+		if [[ -n $f && $f != *[[:cntrl:]]* ]]; then
+			n=$(next); printf 'lnk:%s' "${f#"$home/room/"}" >"$home/entries/$n"
+			png=$(mktemp); glos-windows --icon "$f" "$png" 2>/dev/null || png=
+			entry "$n" "$(cat "$home/name" 2>/dev/null || basename "$f" .exe)" "$(basename "$f" | tr '[:upper:]' '[:lower:]')" "$png"; rm -f "$png"
+		fi
+	fi
+}
+
+# ---- Starting. One box for each place, however many of its programs are open: two would spoil each other's Windows.
+go() { # what to run, for "inside"
+	local line box start=$SECONDS turn=0 last= opening=
+	exec {lock}>"$home/lock" {alive}>"$home/alive" {ask}<>"$home/pipes/ask" {out}<>"$home/pipes/out"
+	flock "$lock"
+	if ! flock -n "$alive"; then words "$@" >&"$ask"; [[ -z ${wait:-} ]] || echo busy; return 0; fi
+	while read -r -t 0.01 -u "$ask" line; do :; done # of a time that ended badly
+	while read -r -t 0.01 -u "$out" line; do :; done
+	words "$@" >&"$ask"
+	flock -u "$lock"
+	touch "$home/seen"
+	while :; do
+		box "$home" "$(cat "$home/folder" 2>/dev/null)" "$(cat "$home/how" 2>/dev/null)" serve {lock}>&- {alive}>&- {ask}>&- {out}>&- &
+		box=$!
+		while kill -0 $box 2>/dev/null; do
+			if read -r -t "$([[ -n $shown ]] && echo 2 || echo 0.5)" -u "$out" line; then heard "$line"; fi
+			seen || true
+			# It can take some seconds. From the start menu nothing else would show that it is coming.
+			if [[ -n ${tell:-} && -z $shown && -z $opening ]] && ((SECONDS > start)); then
+				glos-windows --opening "$tell" "$icons/glos-windows-${home##*/}-$number.png" >/dev/null 2>&1 {lock}>&- {alive}>&- {ask}>&- {out}>&- &
+				opening=$!
+			elif [[ -n $shown && -n $opening && $opening != over ]]; then kill "$opening" 2>/dev/null; opening=over; fi
+			# Whoever installs is waiting to see it. Later it is only looked at now and then, as apps can change their own entries.
+			if ((++turn % 15 == 0)) || [[ $1 == setup && -n $shown ]] && ((SECONDS - start < 3600)); then collect; fi
+		done
+		wait $box; last=$?
+		[[ -z $opening || $opening == over ]] || kill "$opening" 2>/dev/null
+		opening=over
+		while read -r -t 0.05 -u "$out" line; do heard "$line"; done
+		flock "$lock"
+		read -r -t 0 -u "$ask" || break # somebody asked for more just as it ended
+		flock -u "$lock"
+	done
+	# Wine's own word on how it went cannot be relied on: "start" says 4 for an app that opened well.
+	[[ -z ${tell:-} || -n $shown ]] || notify-send -a GlOS -i "$icons/glos-windows-${home##*/}-$number.png" "$tell did not open" "It stopped right after it started. It may need something that GlOS cannot run."
+	collect last
+	rm -f "$home/setup"; gone 0
+	flock -u "$alive"; flock -u "$lock"
+	return $last
+}
+quit() { # ends whatever runs in this place. "alive" stays locked until this script is through
+	pipes "$home"
+	exec {alive}>"$home/alive" {ask}<>"$home/pipes/ask"
+	if ! flock -n "$alive"; then words stop >&"$ask"; flock -w 20 "$alive" || fail "It is still running."; fi
+}
+seen() { # whether a window of this place is on the screen. Then there is no need to say that it is opening
+	local p
+	[[ -z ${shown:-} ]] || return 0
+	for p in $(timeout 2 hyprctl clients 2>/dev/null | awk '$1 == "pid:" { print $2 }'); do
+		grep -qzxF "GLOS_PLACE=$home" "/proc/$p/environ" 2>/dev/null && { shown=1; echo shown; return 0; }
+	done
+	return 1
+}
+heard() { # what comes out of the box is only listened to in these two forms
+	local kind=${1%% *} rest=${1#* } link
+	case $kind in
+	link)
+		link=$(base64 -d <<<"$rest" 2>/dev/null | tr -d '\0' | head -c 4000)
+		[[ $link =~ ^(https?|mailto):[^[:space:][:cntrl:]]+$ ]] && setsid -f xdg-open "$link" >/dev/null 2>&1 {lock}>&- {alive}>&- {ask}>&- {out}>&- ;; # the browser stays open longer than the app
+	end) # how it ended, and after how many seconds
+		[[ $rest =~ ^[0-9]{1,3}\ [0-9]{1,6}$ ]] || return
+		printf 'end\t%s\t%s\n' "${rest% *}" "${rest#* }" ;;
+	esac
+}
+show() { # remembers which folder of the person belongs to it: the one the file is in
+	local folder; folder=$(dirname -- "$1")
+	printf %s "$folder" >"$home/folder"; printf %s "$2" >"$home/how"
+}
+
+named() { [[ -z $1 ]] || tr -d "[:cntrl:]" <<<"$1" | head -c 100 >"$home/name"; }
+
+mkdir -p "$all"
+case ${1:-} in
+ready) fresh ;;
+setup)
+	file=$(realpath -e -- "${3:?}") || fail "The file is gone." 3
+	# An installer replaces the files of the app, which goes wrong while that is open. The box needs a moment to end after its last window.
+	if [[ -d $home/room ]] && ! flock -w 5 "$home/alive" true; then
+		[[ ${5:-} == close ]] || { echo busy; exit 6; }
+		quit; flock -u "$alive"
+	fi
+	place; show "$file" ro; named "${4:-}"; touch "$home/setup"; passing "$file"
+	echo started
+	go setup "$file"
+	if [[ -z $(ls -A "$home/entries" 2>/dev/null) ]]; then # called off, or nothing that could be opened
+		exec {alive}>"$home/alive"; flock -n "$alive" && { chmod -R u+rwX "$home/room" 2>/dev/null; rm -rf "${home:?}"; }
+		echo nothing; exit 5
+	fi
+	# A newer version of something that was there already
+	((${#added[@]})) || for f in "$home"/entries/*; do f=glos-windows-${home##*/}-${f##*/}; printf 'new\t%s\t%s\n' "$f" "$(sed -n 's/^Name=//p' "$apps/$f.desktop")"; done ;;
+once)
+	file=$(realpath -e -- "${3:?}") || fail "The file is gone." 3
+	place; show "$file" rw; named "${4:-}"
+	grep -qxF "file:$file" "$home"/entries/* 2>/dev/null || passing "$file"
+	echo started
+	go run "$file" ;;
+keep)
+	file=$(realpath -e -- "${3:?}") || fail "The file is gone." 3
+	place; show "$file" rw
+	for f in "$home"/entries/*; do [[ -f $f && $(<"$f") == "file:$file" ]] && exit 0; done
+	n=$(next); printf 'file:%s' "$file" >"$home/entries/$n"
+	entry "$n" "${4:?}" "$(basename "$file" | tr '[:upper:]' '[:lower:]')" "${5:-}" ;;
+start)
+	[[ ${3:-} =~ ^[0-9]+$ && -f $home/entries/$3 ]] || fail "It is not here any more."
+	it=$(<"$home/entries/$3") number=$3
+	tell=$(sed -n "s/^Name=//p" "$apps/glos-windows-${home##*/}-$3.desktop" 2>/dev/null); tell=${tell:-Windows app}
+	case $it in
+	file:*)
+		[[ -f ${it#file:} ]] || { notify-send -a GlOS "This app’s file is gone" "It was ${it#file:}"; exit 3; }
+		show "${it#file:}" rw; go run "${it#file:}" ;;
+	lnk:*.[eE][xX][eE]) go run "$home/room/${it#lnk:}" ;;
+	lnk:*) go link "$home/room/${it#lnk:}" ;;
+	esac ;;
+list)
+	base=$(du -sB1 "$all/.fresh/room" 2>/dev/null | cut -f1)
+	for home in "$all"/*/; do
+		home=${home%/}; [[ -d $home/room ]] || continue
+		size=$(du -sB1 "$home/room" 2>/dev/null | cut -f1); size=$((size - ${base:-0}))
+		for f in "$home"/entries/*; do [[ -f $f ]] && printf 'glos-windows-%s-%s\t%s\t%s\n' "${home##*/}" "${f##*/}" "${home##*/}" "$((size > 0 ? size : 0))"; done
+	done ;;
+remove)
+	if [[ ! -d $home ]]; then # its folder is gone already: only its entries are left
+		for f in "$apps/glos-windows-${home##*/}"-*.desktop; do n=${f##*-}; n=${n%.desktop}; [[ $f == "$apps/glos-windows-${home##*/}-$n.desktop" && $n =~ ^[0-9]+$ ]] && gone "$n"; done
+		exit 0
+	fi
+	quit
+	for f in "$home"/entries/*; do [[ -f $f ]] && gone "${f##*/}"; done
+	chmod -R u+rwX "$home/room" 2>/dev/null
+	rm -rf "${home:?}" ;;
+*) fail "glos-windows setup|once|keep|start|ready|list|remove" 2 ;;
+esac

@@ -1,0 +1,3497 @@
+diff --git a/Makefile b/Makefile
+index 0de90a7..8327f16 100644
+--- a/Makefile
++++ b/Makefile
+@@ -7,7 +7,7 @@ CXXFLAGS = -fPIC -g -O2 -std=c++23
+ # Never ask for an executable stack, whatever an object or the linker defaults to:
+ # glibc 2.41+ refuses to load such a library.
+ LDFLAGS = -shared -Wl,-z,noexecstack
+-INCLUDES = $(shell pkg-config --cflags hyprland pixman-1 libdrm)
++INCLUDES = $(shell pkg-config --cflags hyprland pixman-1 libdrm cairo)
+ LIBS = $(shell pkg-config --libs hyprland) -ldl
+ 
+ # Shown by `hyprctl plugin list`. Release builds pass HYPRGLASS_VERSION; other
+@@ -27,7 +27,7 @@ ifneq ($(shell $(CXX) --version 2>/dev/null | grep -c 'Free Software Foundation'
+ endif
+ 
+ TARGET = hyprglass.so
+-SOURCES = src/main.cpp src/LoadGuard.cpp src/GlassDecoration.cpp src/GlassPassElement.cpp src/GlassRenderer.cpp src/GlassLayerSurface.cpp src/GlassLayerPassElement.cpp src/GlassLayerCompositeElement.cpp src/BackgroundDamageObserver.cpp src/PluginConfig.cpp src/ShaderManager.cpp src/Diagnostics.cpp src/GlassSubsurfaceState.cpp src/GlassSubsurfacePassElement.cpp src/GlassSubsurfaceCompositeElement.cpp src/ItemHints.cpp src/MemfdLoad.cpp src/GlassSnapshotElement.cpp src/Frost.cpp src/Contour.cpp src/GeometryEvents.cpp src/SurfaceContrast.cpp src/ContrastMeter.cpp
++SOURCES = src/main.cpp src/LoadGuard.cpp src/GlassDecoration.cpp src/GlassPassElement.cpp src/GlassRenderer.cpp src/GlassLayerSurface.cpp src/GlassLayerPassElement.cpp src/GlassLayerCompositeElement.cpp src/BackgroundDamageObserver.cpp src/PluginConfig.cpp src/ShaderManager.cpp src/Diagnostics.cpp src/GlassSubsurfaceState.cpp src/GlassSubsurfacePassElement.cpp src/GlassSubsurfaceCompositeElement.cpp src/ItemHints.cpp src/MemfdLoad.cpp src/GlassSnapshotElement.cpp src/Frost.cpp src/Contour.cpp src/GeometryEvents.cpp src/SurfaceContrast.cpp src/ContrastMeter.cpp src/Glos.cpp src/Ease.cpp
+ OBJ = $(SOURCES:.cpp=.o)
+ HEADERS = $(wildcard src/*.hpp)
+ 
+diff --git a/src/BackgroundDamageObserver.cpp b/src/BackgroundDamageObserver.cpp
+index 2e2a2d7..448ebf4 100644
+--- a/src/BackgroundDamageObserver.cpp
++++ b/src/BackgroundDamageObserver.cpp
+@@ -225,6 +225,16 @@ namespace {
+         damage.translate(box->pos());
+         const CBox damagedBox = damage.getExtents();
+ 
++        // GlOS: glass that shows only the wallpaper hears only of the wallpaper and what lies on it.
++        if (Glos::Ease::level() >= Glos::Ease::WALLPAPER) {
++            if (committingWindow)
++                return;
++            const auto ownerWl = CWLSurface::fromResource(ownerRootSurface(resource));
++            const auto layer   = ownerWl ? CLayerSurface::fromView(ownerWl->view()) : nullptr;
++            if (!layer || layer->m_layer > 1) // 0 is the wallpaper, 1 what lies on it
++                return;
++        }
++
+         for (const auto& [_, state] : g_pGlobalState->layerSurfaces) {
+             const auto layer = state->getLayerSurface();
+             if (!layer || !layer->mapped())
+diff --git a/src/BuiltInPresets.hpp b/src/BuiltInPresets.hpp
+index 8af22a6..129a925 100644
+--- a/src/BuiltInPresets.hpp
++++ b/src/BuiltInPresets.hpp
+@@ -40,6 +40,8 @@ namespace GlobalDefaults {
+     inline constexpr float   EDGE_THICKNESS       = 0.06f;
+     inline constexpr float   EDGE_THICKNESS_PX    = 0.0f; // 0 = use the relative EDGE_THICKNESS
+     inline constexpr float   EDGE_HEIGHT          = 0.0f; // 0 = the soft edge, no lens
++    inline constexpr float   BEND_IN          = 0.0f;
++    inline constexpr float   BEND_UP          = 0.0f;
+     inline constexpr float   FRESNEL_REFLECTION   = 0.0f;
+     inline constexpr int64_t TINT_COLOR           = 0x8899aa22;
+     inline constexpr float   LENS_DISTORTION      = 0.5f;
+diff --git a/src/ContrastMeter.cpp b/src/ContrastMeter.cpp
+index 04d6354..7d3ad57 100644
+--- a/src/ContrastMeter.cpp
++++ b/src/ContrastMeter.cpp
+@@ -251,7 +251,8 @@ CContrastMeter::SDrive CContrastMeter::drive(const SResolveContext& resolveConte
+         }
+         return flat;
+     };
+-    if (mode == EAdaptiveMode::PIXEL)
++    // GlOS: over the bare wallpaper the words read well, so there is nothing to measure.
++    if (mode == EAdaptiveMode::PIXEL || Glos::Ease::level() >= Glos::Ease::WALLPAPER)
+         return flatFloor();
+ 
+     if (mode == EAdaptiveMode::LOCAL) {
+@@ -332,14 +333,17 @@ CContrastMeter::SDrive CContrastMeter::updateLocal(MONITORID monitor, const SP<R
+     if (!m_asked && !m_haveCells && !m_fence)
+         m_measureOwed = true;
+ 
+-    if (m_measureOwed && !m_fence && sample && sample->getTexture() && caller) {
++    // GlOS: ten times a second is often enough, since the map eases from one measure to the next.
++    const bool early = m_haveCells && now - m_lastMeasure < std::chrono::milliseconds(100);
++    if (m_measureOwed && !early && !m_fence && sample && sample->getTexture() && caller) {
++        m_lastMeasure = now;
+         m_measureOwed = false;
+         m_asked       = true;
+         reduceAndRequest(monitor, sample, map, caller, grid, true);
+     }
+ 
+     SDrive result;
+-    result.needsFrame = m_fence != nullptr;
++    result.needsFrame = m_fence != nullptr || (m_measureOwed && early);
+     // until the first map exists the glass shows the floor, flat: nothing waits for the GPU
+     if (gainFloorOf(settings) > 0.0f)
+         result.alpha = gainFloorOf(settings);
+diff --git a/src/ContrastMeter.hpp b/src/ContrastMeter.hpp
+index c9fd622..3c6863b 100644
+--- a/src/ContrastMeter.hpp
++++ b/src/ContrastMeter.hpp
+@@ -78,6 +78,7 @@ class CContrastMeter {
+     int                      m_polls  = 0;
+ 
+     bool   m_measureOwed = false;
++    std::chrono::steady_clock::time_point m_lastMeasure{}; // GlOS
+     // set once a reduction was asked for since the meter was last released: a surface that
+     // starts measuring later has a sample but no cells, and must measure it once
+     bool   m_asked = false;
+diff --git a/src/Diagnostics.cpp b/src/Diagnostics.cpp
+index b1714e4..137aef8 100644
+--- a/src/Diagnostics.cpp
++++ b/src/Diagnostics.cpp
+@@ -332,6 +332,7 @@ std::string formatStats(IPC::Socket1::eOutputFormat format) {
+ 
+     if (s_counters.empty())
+         out += "  (no frames recorded yet)\n";
++    out += Glos::Ease::text();
+ 
+     out += std::format(
+         "\n  {:<14} {:>8} {:>10} {:>12} {:>9} {:>9} {:>10} {:>9} {:>12} {:>10} {:>10} {:>11} {:>10} {:>12} {:>11} {:>11} {:>10} {:>11} {:>11} {:>10} {:>12} {:>11} {:>11} {:>13} {:>14} {:>14}\n",
+diff --git a/src/Ease.cpp b/src/Ease.cpp
+new file mode 100644
+index 0000000..8ce5a05
+--- /dev/null
++++ b/src/Ease.cpp
+@@ -0,0 +1,299 @@
++#include "Ease.hpp"
++
++#include "Globals.hpp"
++#include "Hash.hpp"
++
++#include <hyprland/src/event/EventBus.hpp>
++#include <hyprland/src/managers/eventLoop/EventLoopManager.hpp>
++#include <hyprland/src/output/Monitor.hpp>
++#include <hyprland/src/render/Renderer.hpp>
++#include <hyprland/src/state/MonitorState.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <deque>
++#include <format>
++#include <optional>
++#include <unordered_map>
++
++#include <GLES3/gl32.h>
++
++namespace {
++
++using Clock = std::chrono::steady_clock;
++using namespace std::chrono_literals;
++
++constexpr double MOMENT    = 0.7;  // seconds: how far back the share of late time looks
++constexpr double TOO_MUCH  = 0.35; // of that moment spent on late frames: the glass gives way
++constexpr int    A_FEW     = 4;    // late frames it takes at least, since one long pause is not the glass
++constexpr auto   STARTING  = 12s;  // after signing in everything loads at once
++constexpr double LATE      = 1.6; // refreshes
++constexpr int    SETTLING  = 6;   // frames not counted after a change, which is work of its own
++constexpr auto   SOONEST   = 6s;  // so long without trouble before the glass gets better again
++constexpr auto   LATEST    = 5min;
++
++struct SWatch {
++    std::optional<Clock::time_point> begun;   // the frame being drawn
++    std::optional<Clock::time_point> waiting; // the frame on its way to the screen
++    bool                             waitingWorked = false, pacedNow = false;
++    struct SMark {
++        GLsync            fence;
++        Clock::time_point begun;
++        bool              paced;
++    };
++    std::deque<SMark>                marks; // frames the chip may still be drawing
++    std::optional<Clock::time_point> last;  // when the frame before began, if it had glass work
++    Clock::time_point                previous{};
++    bool                             paced = false; // it did not come faster than the screen can show
++    double                           share = 0; // of the last moment, spent on late frames
++    int                              late = 0, settling = 0;
++    std::deque<std::string>          recent; // how long the last late frames took, in milliseconds
++    Clock::time_point                judged{};
++    // Shown in 'hyprctl hyprglass stats': how long frames took, in quarters of a refresh.
++    std::array<uint64_t, 12> took{}, busy{};
++    CHyprSignalListener      presented;
++};
++
++std::vector<CHyprSignalListener>      s_listeners;
++std::unordered_map<MONITORID, SWatch> s_watches;
++SP<CEventLoopTimer>                   s_timer;
++bool                                  s_automatic = true;
++int                                   s_least = 0, s_eased = 0;
++bool                                  s_worked = false;
++Clock::time_point                     s_begun{}, s_trouble{}, s_better{};
++Clock::duration                       s_patience = SOONEST;
++std::deque<std::string>               s_history; // the last changes, for the stats
++
++void redraw() {
++    if (!g_pGlobalState || !g_pHyprRenderer)
++        return;
++    for (const auto& monitor : State::monitorState()->monitors()) {
++        if (!monitor)
++            continue;
++        g_pGlobalState->bumpSceneGeneration(monitor);
++        g_pHyprRenderer->damageMonitor(monitor);
++    }
++    for (auto& [_, watch] : s_watches)
++        watch.settling = SETTLING, watch.share = 0, watch.late = 0;
++}
++
++void ease(int to) {
++    const int before = Glos::Ease::level();
++    s_eased          = std::clamp(to, 0, static_cast<int>(Glos::Ease::WALLPAPER));
++    if (Glos::Ease::level() != before)
++        redraw();
++    if (s_timer)
++        s_timer->updateTimeout(s_eased > 0 ? std::optional<Clock::duration>(1s) : std::nullopt);
++}
++
++// Runs once a second, and only while the glass has given way.
++void recover() {
++    const auto now = Clock::now();
++    if (s_eased > 0 && now - s_trouble > s_patience) {
++        s_better  = now;
++        s_trouble = now; // the next step takes its time too
++        ease(s_eased - 1);
++    } else if (s_eased > 0 && s_timer)
++        s_timer->updateTimeout(1s);
++}
++
++double refreshRate(const PHLMONITOR& monitor) { return monitor->m_refreshRate > 1 ? monitor->m_refreshRate : 60; }
++
++// The time since then, counted in refreshes of the screen.
++double refreshes(const PHLMONITOR& monitor, Clock::time_point since, Clock::time_point now) {
++    return std::chrono::duration<double>(now - since).count() * refreshRate(monitor);
++}
++
++void judge(SWatch& watch, bool late, double seconds, Clock::time_point now) {
++    const double since = std::chrono::duration<double>(now - watch.judged).count();
++    watch.judged       = now;
++    if (now - s_begun < STARTING)
++        return;
++    if (watch.settling > 0) {
++        --watch.settling;
++        return;
++    }
++    const double keeps = std::exp(-std::min(late ? seconds : since, 0.1) / MOMENT);
++    watch.share        = watch.share * keeps + (late ? 1 - keeps : 0);
++    if (!late)
++        return;
++    ++watch.late;
++    watch.recent.push_back(std::format("{:.0f}", seconds * 1000));
++    if (watch.recent.size() > 8)
++        watch.recent.pop_front();
++    if (s_eased > 0)
++        s_trouble = now;
++    if (!s_automatic || watch.late < A_FEW || watch.share < TOO_MUCH || Glos::Ease::level() >= Glos::Ease::WALLPAPER)
++        return;
++    // Trouble soon after it got better: it was too early, so wait longer the next time.
++    s_patience = now - s_better < 10s ? std::min<Clock::duration>(s_patience * 2, LATEST) : SOONEST;
++    s_trouble  = now;
++    std::string why = std::format("{:%T} down to {}:", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()), Glos::Ease::level() + 1);
++    for (const auto& ms : watch.recent)
++        why += " " + ms;
++    s_history.push_back(why + " ms");
++    if (s_history.size() > 6)
++        s_history.pop_front();
++    ease(Glos::Ease::level() + 1);
++}
++
++// A frame starts right after the last one is shown, so a good one is on the screen one refresh later.
++void shown(const PHLMONITOR& monitor, SWatch& watch) {
++    if (!watch.waiting)
++        return;
++    const auto   now  = Clock::now();
++    const double took = refreshes(monitor, *watch.waiting, now);
++    watch.waiting.reset();
++    if (!watch.waitingWorked)
++        return;
++    watch.took[std::min(watch.took.size() - 1, static_cast<size_t>(took * 4))]++;
++    if (took > LATE)
++        judge(watch, true, took / refreshRate(monitor), now);
++}
++
++// The chip's own word on when it was done: a mark is laid behind each frame, and looked for in the frames after it.
++void drawn(const PHLMONITOR& monitor, SWatch& watch, Clock::time_point now) {
++    while (!watch.marks.empty()) {
++        const auto   mark = watch.marks.front();
++        const auto   is   = glClientWaitSync(mark.fence, 0, 0);
++        const bool   done = is == GL_ALREADY_SIGNALED || is == GL_CONDITION_SATISFIED;
++        const double took = refreshes(monitor, mark.begun, now);
++        if (!done && took <= LATE)
++            break;
++        const bool late = !done && mark.paced;
++        watch.busy[std::min(watch.busy.size() - 1, static_cast<size_t>(took * 4))] += late ? 1 : 0;
++        glDeleteSync(mark.fence);
++        watch.marks.pop_front();
++        judge(watch, late, took / refreshRate(monitor), now);
++    }
++}
++
++} // namespace
++
++namespace Glos::Ease {
++
++int level() noexcept { return std::max(s_least, s_automatic ? s_eased : 0); }
++
++int downscale(float blurStrength) noexcept {
++    const int usual = GlassRenderer::blurDownscaleFor(blurStrength);
++    return level() >= SOFT ? std::min(8, usual * 2) : usual;
++}
++
++int64_t followFps(int64_t fps) noexcept { return level() >= CALM ? 12 : fps; }
++
++bool waits(Clock::time_point lastSample) noexcept { return level() >= CALM && Clock::now() - lastSample < WAIT; }
++
++size_t behind(const PHLMONITOR& monitor, const GlassRenderer::SSampleMap& map, const void* self, bool above) {
++    size_t hash = 0;
++    if (!monitor || !g_pGlobalState || level() >= WALLPAPER)
++        return hash;
++    const auto parts = g_pGlobalState->sceneParts.find(monitor->m_id);
++    if (parts == g_pGlobalState->sceneParts.end())
++        return hash;
++    for (const auto& part : parts->second) {
++        if (part.who == self) {
++            if (above)
++                continue;
++            break;
++        }
++        if (part.everywhere || (part.reach.x < map.readX1 && part.reach.y < map.readY1 && part.reach.x + part.reach.w > map.readX0 && part.reach.y + part.reach.h > map.readY0))
++            Hash::hashCombine(hash, part.who, part.look);
++    }
++    return hash;
++}
++
++void worked() noexcept { s_worked = true; }
++
++void set(bool automatic, int least) {
++    const int before = level();
++    s_automatic      = automatic;
++    s_least          = std::clamp(least, 0, static_cast<int>(WALLPAPER));
++    if (!automatic) {
++        s_eased    = 0;
++        s_patience = SOONEST;
++        if (s_timer)
++            s_timer->updateTimeout(std::nullopt);
++    }
++    if (level() != before)
++        redraw();
++}
++
++void init() {
++    s_begun = Clock::now();
++    s_timer = makeShared<CEventLoopTimer>(std::nullopt, [](SP<CEventLoopTimer>, void*) { recover(); }, nullptr);
++    g_pEventLoopManager->addTimer(s_timer);
++    auto& events = Event::bus()->m_events;
++    s_listeners.push_back(events.render.stage.listen([](const Event::SRenderStageEvent& event) {
++        if (!event.monitor || (event.stage != RENDER_PRE && event.stage != RENDER_BEGIN && event.stage != RENDER_POST))
++            return;
++        auto& watch = s_watches[event.monitor->m_id];
++        if (event.stage == RENDER_PRE) {
++            watch.begun = Clock::now();
++            // A virtual screen shows everything at once, so frames may come faster than any screen could show them.
++            // They wait in line at the chip then, and that says nothing about how fast it is.
++            watch.pacedNow = refreshes(event.monitor, watch.previous, *watch.begun) >= 0.7;
++            watch.previous = *watch.begun;
++            s_worked    = false;
++            if (!watch.presented)
++                watch.presented = event.monitor->m_events.presented.listen([ref = PHLMONITORREF{event.monitor}](const auto&) {
++                    const auto monitor = ref.lock();
++                    if (!monitor)
++                        return;
++                    if (const auto it = s_watches.find(monitor->m_id); it != s_watches.end())
++                        shown(monitor, it->second);
++                });
++        } else if (event.stage == RENDER_BEGIN) {
++            const auto now = Clock::now();
++            drawn(event.monitor, watch, now);
++            // Everything asked of the chip before this frame. After a rest the mark comes long after its frame, so it
++            // counts from one refresh ago at most.
++            if (watch.last && watch.marks.size() < 32)
++                watch.marks.push_back({glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0),
++                                       std::max(*watch.last, now - std::chrono::microseconds(static_cast<int64_t>(1e6 / refreshRate(event.monitor)))), watch.paced});
++            watch.last.reset();
++        } else if (watch.begun) {
++            watch.waiting       = watch.begun;
++            watch.waitingWorked = s_worked;
++            if (s_worked)
++                watch.last = watch.begun, watch.paced = watch.pacedNow;
++            watch.begun.reset();
++        }
++    }));
++    s_listeners.push_back(events.monitor.removed.listen([](PHLMONITOR monitor) {
++        if (monitor)
++            s_watches.erase(monitor->m_id);
++    }));
++}
++
++void exit() {
++    s_listeners.clear();
++    s_watches.clear();
++    if (s_timer) {
++        s_timer->cancel();
++        if (g_pEventLoopManager)
++            g_pEventLoopManager->removeTimer(s_timer);
++        s_timer.reset();
++    }
++}
++
++std::string text() {
++    std::string out = std::format("\n  glass level: {} (chosen {}, automatic {}{}), better again after {} s\n", level(), s_least, s_automatic ? "" : "off, was ", s_eased,
++                                  std::chrono::duration_cast<std::chrono::seconds>(s_patience).count());
++    for (const auto& line : s_history)
++        out += "  " + line + "\n";
++    for (auto& [id, watch] : s_watches) {
++        out += std::format("  monitor {}, by quarters of a refresh: on its way to the screen", id);
++        for (const auto n : watch.took)
++            out += std::format(" {}", n);
++        out += "; late at the chip";
++        for (const auto n : watch.busy)
++            out += std::format(" {}", n);
++        out += std::format("; late {}, now {:.0f}% of the time\n", watch.late, watch.share * 100);
++        watch.took.fill(0);
++        watch.busy.fill(0);
++    }
++    return out;
++}
++
++} // namespace Glos::Ease
+diff --git a/src/Ease.hpp b/src/Ease.hpp
+new file mode 100644
+index 0000000..b593353
+--- /dev/null
++++ b/src/Ease.hpp
+@@ -0,0 +1,49 @@
++#pragma once
++
++// GlOS: how much work the glass may be. Two things ask for less of it: the person's choice on battery, and frames
++// that reach the screen late. Nothing here runs while the picture stands still and the glass is at its best.
++
++#include "GlassRenderer.hpp"
++
++#include <hyprland/src/desktop/DesktopTypes.hpp>
++
++#include <chrono>
++#include <string>
++#include <vector>
++
++namespace Glos::Ease {
++
++enum ELevel : int {
++    BEST = 0,      // everything
++    CALM = 1,      // glass that stands still follows what moves behind it 12 times a second
++    SOFT = 2,      // also a coarser picture behind the glass, without the colours at the bend
++    WALLPAPER = 3, // the glass shows the wallpaper and never the windows behind it, so it redraws only when it moves itself
++};
++
++[[nodiscard]] int level() noexcept;
++
++// What a blur works on, and how often glass may follow what is behind it, at this level.
++[[nodiscard]] int     downscale(float blurStrength) noexcept;
++[[nodiscard]] int64_t followFps(int64_t fps) noexcept;
++// True while still glass has to wait before it may follow what moved behind it.
++[[nodiscard]] bool    waits(std::chrono::steady_clock::time_point lastSample) noexcept;
++inline constexpr auto WAIT = std::chrono::milliseconds(83);
++
++// One window, or one piece of glass on a layer, as it stands on a monitor in this frame.
++struct SPart {
++    const void* who = nullptr;
++    size_t      look = 0; // where it is and how it looks
++    CBox        reach;    // monitor pixels
++    bool        everywhere = false;
++};
++// The parts of this frame that lie in the picture a piece of glass takes, as one number: as long as it stays the same,
++// nothing moved there. 'above' is false for a window: what lies on top of it does not count.
++[[nodiscard]] size_t behind(const PHLMONITOR& monitor, const GlassRenderer::SSampleMap& map, const void* self, bool above);
++
++void worked() noexcept; // the glass blurred something in this frame
++void init();
++void exit();
++void set(bool automatic, int least);
++[[nodiscard]] std::string text();
++
++} // namespace Glos::Ease
+diff --git a/src/GlassDecoration.cpp b/src/GlassDecoration.cpp
+index 011c4c8..5e69655 100644
+--- a/src/GlassDecoration.cpp
++++ b/src/GlassDecoration.cpp
+@@ -1,4 +1,5 @@
+ #include "GlassDecoration.hpp"
++#include "GlassSubsurfaceState.hpp"
+ #include "BackgroundDamageObserver.hpp"
+ #include "BuiltInPresets.hpp"
+ #include "Diagnostics.hpp"
+@@ -181,7 +182,7 @@ CGlassDecoration::EEnabledResolution CGlassDecoration::resolveEnabled() const {
+         // Nothing behind an opaque window is visible, unless the window
+         // self-samples: then the glass shows the window's own content, which
+         // does change, so the opaque-skip must yield to it.
+-        if (skipOpaque && window && window->presentation().opaque()) {
++        if (skipOpaque && window && !Glos::framed(window) && window->presentation().opaque()) {
+             const bool         isDark = resolveThemeIsDark();
+             const std::string  preset = resolvePresetName();
+             const SResolveContext ctx = {preset, isDark, config, g_pGlobalState->customPresets};
+@@ -217,6 +218,8 @@ bool CGlassDecoration::resolveThemeIsDark() const {
+ bool CGlassDecoration::resolveXray() const {
+     if (!xrayHasBackground())
+         return false;
++    if (Glos::Ease::level() >= Glos::Ease::WALLPAPER)
++        return true;
+ 
+     const bool            isDark = resolveThemeIsDark();
+     const std::string     preset = resolvePresetName();
+@@ -309,20 +312,31 @@ void CGlassDecoration::foldRenderFingerprint(Render::CRenderContext& ctx, const
+         (workspace && !(window->m_state & Desktop::View::WINDOW_STATE_PINNED)) ? workspace->m_renderOffset->value() : Vector2D();
+     const auto fullscreenMode = Fullscreen::controller()->getFullscreenModes(window).internal;
+ 
+-    auto& fingerprint = g_pGlobalState->renderFingerprints[monitor->m_id];
+-    Hash::hashCombine(fingerprint.runningHash, window.get(), window->positionAnimation()->value(),
++    size_t look = 0;
++    Hash::hashCombine(look, window.get(), window->positionAnimation()->value(),
+                        window->sizeAnimation()->value(), alpha, fullscreenMode, workspaceRenderOffset);
+ 
+     // The fade itself is not folded, only its start and its end: glass
+     // stacked above resamples the settled light, not every fade step.
+     m_focusLightFadingAtDraw = m_lastFocusLightStrength > 0.0f && focusLightFading(std::chrono::steady_clock::now());
+     if (m_lastFocusLightStrength > 0.0f)
+-        Hash::hashCombine(fingerprint.runningHash, m_focusLightFadingAtDraw ? 2 : static_cast<int>(m_focusLightTarget));
++        Hash::hashCombine(look, m_focusLightFadingAtDraw ? 2 : static_cast<int>(m_focusLightTarget));
+ 
+     // Same for frost: glass stacked above resamples where the ease starts and where it ends.
+     if (m_frost.moving() || m_frost.amount() > 0.0f)
+-        Hash::hashCombine(fingerprint.runningHash, m_frost.moving() ? 2 : 1);
+-
++        Hash::hashCombine(look, m_frost.moving() ? 2 : 1);
++
++    Glos::foldBend(look, window);
++
++    // GlOS: its shadow counts too, and a bent window reaches further than its own box.
++    Glos::Ease::SPart part{window.get(), look, {}, false};
++    if (const auto box = WindowGeometry::computeWindowBox(window, monitor)) {
++        const auto bend = Glos::bendOf(window, monitor);
++        part.reach      = bend ? bend->reach(*box) : *box;
++        part.reach.expand(70 * monitor->m_scale);
++    } else
++        part.everywhere = true;
++    g_pGlobalState->sceneParts[monitor->m_id].push_back(part);
+     m_lastFoldedFrameSerial = g_pGlobalState->frameSerial;
+ }
+ 
+@@ -383,7 +397,7 @@ void CGlassDecoration::markBackgroundDirty() {
+         return;
+ 
+     const auto& config = g_pGlobalState->config;
+-    const int64_t fps = config.windowsLiveResampleFps ? **config.windowsLiveResampleFps : 0;
++    const int64_t fps = Glos::Ease::followFps(config.windowsLiveResampleFps ? **config.windowsLiveResampleFps : 0);
+     const auto now = std::chrono::steady_clock::now();
+     if (fps > 0) {
+         const auto interval = std::chrono::nanoseconds(1'000'000'000 / fps);
+@@ -397,6 +411,10 @@ void CGlassDecoration::markBackgroundDirty() {
+     m_lastDirtyMark = now;
+ 
+     m_backgroundDirty = true;
++    for (const auto& [_, item] : g_pGlobalState->subsurfaceGlass) {
++        if (item && item->window() == m_window)
++            item->markBackgroundDirty();
++    }
+     // damage the full sample region: outside the committed area the framebuffer
+     // still holds our previous glass output, which must not be re-sampled
+     damageEntire();
+@@ -415,7 +433,13 @@ void CGlassDecoration::flushDeferredResample(std::chrono::steady_clock::time_poi
+     markBackgroundDirty();
+ }
+ 
++size_t CGlassDecoration::behind(const PHLMONITOR& monitor) const {
++    return Glos::Ease::behind(monitor, m_sampleMap, m_window.lock().get(), false);
++}
++
+ bool CGlassDecoration::wantsBackgroundResample(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& windowBox, bool xray) const {
++    if (Glos::bent(m_window.lock()))
++        return true;
+     const auto& config = g_pGlobalState->config;
+     if (!config.windowsBackgroundCache || !**config.windowsBackgroundCache)
+         return true; // kill switch off: exact pre-cache behavior, no other state consulted
+@@ -434,6 +458,12 @@ bool CGlassDecoration::wantsBackgroundResample(Render::CRenderContext& ctx, PHLM
+     if (m_backgroundDirty)
+         return true; // markBackgroundDirty() mark not yet escalated into a scene-generation bump
+ 
++    // GlOS: it moved itself, or something moved behind it.
++    if (windowBox != m_sampledBox)
++        return true;
++    if (behind(monitor) != m_behind && !Glos::Ease::waits(m_lastSampleAt))
++        return true;
++
+     if (m_cachedFromSnapshot != xray)
+         return true; // x-ray switched on or off
+ 
+@@ -465,7 +495,7 @@ bool CGlassDecoration::wantsBackgroundResample(Render::CRenderContext& ctx, PHLM
+     const std::string preset              = resolvePresetName();
+     const SResolveContext resolveContext  = {preset, isDark, config, g_pGlobalState->customPresets};
+     const float blurStrength              = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+-    const int   downscale                 = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
++    const int   downscale                 = Glos::Ease::downscale(blurStrength);
+ 
+     const auto required = GlassRenderer::sampleMapFor(windowBox, source->m_size, downscale);
+ 
+@@ -520,7 +550,7 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
+     // Hyprland renders internal-fullscreen windows unrounded (dontRound), we need to
+     // match, or the glass would show rounded gaps at the screen corners
+     const bool fsUnrounded = Fullscreen::controller()->getFullscreenModes(window).internal == Fullscreen::FSMODE_FULLSCREEN;
+-    float cornerRadius  = fsUnrounded ? 0.0f : window->presentation().rounding() * monitorScale;
++    float cornerRadius  = fsUnrounded ? 0.0f : Glos::cornerOf(window) * monitorScale;
+     float roundingPower = window->presentation().roundingPower();
+ 
+     // Resolved here, not inside the cache branch below, so it stays fresh on a
+@@ -564,21 +594,33 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
+ 
+     const MONITORID monitorId = monitor ? monitor->m_id : -1; // -1 mirrors Hyprland's own MONITOR_INVALID
+ 
++    // GlOS: a bent window samples over the box it reaches, anew each frame.
++    const auto bend      = Glos::bendOf(window, monitor);
++    const CBox sampleBox = bend ? bend->sampleBox(windowBox) : windowBox;
++    if (bend || m_wasBent)
++        m_hasCachedSample = false;
++    m_wasBent = bend.has_value();
++
+     if (!wantsBackgroundResample(ctx, monitor, windowBox, xray)) {
+         // Background unchanged since the last real sample — reuse it, skip
+         // the most expensive GPU work (blit + blur passes) entirely.
+         Diagnostics::recordWindowCacheHit(monitorId);
++        // GlOS: still glass that waits its turn must see the last move too.
++        if (!m_deferredResampleAt && behind(monitor) != m_behind) {
++            m_deferredResampleAt = m_lastSampleAt + Glos::Ease::WAIT;
++            BackgroundDamageObserver::deferResample(*m_deferredResampleAt);
++        }
+     } else {
+         // X-ray never samples the live frame: it holds the windows it hides.
+-        const auto snapshot = xray ? xraySnapshotCovering(monitor, source, windowBox) : nullptr;
+-        const bool covered  = xray ? static_cast<bool>(snapshot) :
+-                                     GlassRenderer::sampleRegionCovered(windowBox, source, ctx.m_data.damage);
++        const auto snapshot = xray ? xraySnapshotCovering(monitor, source, sampleBox) : nullptr;
++        const bool covered  = bend || (xray ? static_cast<bool>(snapshot) :
++                                     GlassRenderer::sampleRegionCovered(sampleBox, source, ctx.m_data.damage));
+ 
+         if (covered) {
+             float blurStrength   = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+-            int downscale        = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
++            int downscale        = Glos::Ease::downscale(blurStrength);
+ 
+-            GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, xray ? snapshot : source, windowBox, m_sampleMap, downscale);
++            GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, xray ? snapshot : source, sampleBox, m_sampleMap, downscale);
+ 
+             // Only here, on a real (non-cached) sample: blending onto a cache-hit
+             // frame would double-composite our own content over an already-blurred FBO.
+@@ -605,6 +647,13 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
+             m_lastSceneGeneration   = g_pGlobalState->getSceneGeneration(monitor);
+             m_lastGenerationMonitor = monitorId;
+             m_backgroundDirty       = false;
++            m_behind                = behind(monitor);
++            m_sampledBox            = windowBox;
++            m_lastSampleAt          = std::chrono::steady_clock::now();
++            // The panels inside the window lie on this glass.
++            for (const auto& [_, item] : g_pGlobalState->subsurfaceGlass)
++                if (item && item->window() == m_window)
++                    item->markBackgroundDirty();
+             Diagnostics::recordWindowCacheMiss(monitorId);
+         } else if (m_hasCachedSample && (!xray || m_cachedFromSnapshot)) {
+             // Not enough of the padded box is damaged yet to safely re-sample
+@@ -654,7 +703,7 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
+ 
+         if (m_frost.amount() > Frost::MINIMUM_AMOUNT) {
+             const float blurStrength = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+-            const int   downscale    = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
++            const int   downscale    = Glos::Ease::downscale(blurStrength);
+             // the copy is half the sample's size on top of the sample's own downscale
+             const float radius = frostBlurFor(resolveContext) * 12.0f / (2.0f * downscale);
+ 
+@@ -684,7 +733,7 @@ void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monito
+                                      windowBox, glassAlpha,
+                                      std::array<float, 4>{cornerRadius, cornerRadius, cornerRadius, cornerRadius},
+                                      roundingPower, m_sampleMap, resolveContext, nullptr, focusLight,
+-                                     frostInput.copy ? &frostInput : nullptr, gain.alpha, &gain.map);
++                                     frostInput.copy ? &frostInput : nullptr, gain.alpha, &gain.map, bend ? &*bend : nullptr, &sampleBox);
+ }
+ 
+ eDecorationType CGlassDecoration::getDecorationType() {
+@@ -722,16 +771,7 @@ void CGlassDecoration::updateWindow(PHLWINDOW) {
+ 
+     m_lastPosition = currentPosition;
+     m_lastSize     = currentSize;
+-
+-    // A workspace the monitor is not rendering changes nothing behind a glassed
+-    // layer; switching to it bumps on its own. Same predicate Hyprland renders
+-    // by: a slide or fade keeps drawing an already-invisible workspace.
+-    const auto workspace = ownWindow->m_workspace;
+-    if (workspace && !workspace->visible() && !workspace->m_forceRendering && !workspace->m_renderOffset->isBeingAnimated() &&
+-        !workspace->m_alpha->isBeingAnimated() && !(ownWindow->m_state & Desktop::View::WINDOW_STATE_PINNED))
+-        return;
+-
+-    g_pGlobalState->bumpSceneGeneration(monitor);
++    // GlOS: nothing more to tell. The next frame notes where every window is (see foldRenderFingerprint).
+ }
+ 
+ void CGlassDecoration::damageEntire() {
+diff --git a/src/GlassDecoration.hpp b/src/GlassDecoration.hpp
+index 6dcfac3..f137d94 100644
+--- a/src/GlassDecoration.hpp
++++ b/src/GlassDecoration.hpp
+@@ -85,6 +85,12 @@ class CGlassDecoration : public IHyprWindowDecoration {
+     // Window background cache state.
+     bool m_hasCachedSample = false;
+     bool m_backgroundDirty = false;
++    bool m_wasBent = false; // GlOS
++    // GlOS: what lay behind at the last real sample, where the window was, and when.
++    size_t m_behind = 0;
++    CBox   m_sampledBox;
++    std::chrono::steady_clock::time_point m_lastSampleAt{};
++    [[nodiscard]] size_t behind(const PHLMONITOR& monitor) const;
+     // The cached sample came from the x-ray snapshot: switching x-ray on or off
+     // must not reuse a sample of the other.
+     bool m_cachedFromSnapshot = false;
+diff --git a/src/GlassLayerSurface.cpp b/src/GlassLayerSurface.cpp
+index 96582bc..9632889 100644
+--- a/src/GlassLayerSurface.cpp
++++ b/src/GlassLayerSurface.cpp
+@@ -144,6 +144,9 @@ bool CGlassLayerSurface::resolveXray() const {
+     if (g_pSessionLockManager && g_pSessionLockManager->isSessionLocked())
+         return false;
+ 
++    if (Glos::Ease::level() >= Glos::Ease::WALLPAPER)
++        return true;
++
+     const bool            isDark = resolveThemeIsDark();
+     const std::string     preset = resolvePresetName();
+     const SResolveContext ctx    = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+@@ -303,9 +306,7 @@ void CGlassLayerSurface::damageIfMoved() {
+ 
+         damageSampleRegion();
+ 
+-        // only later popups are drawn over a popup: no other glass samples it
+-        if (const auto monitor = layerSurface->m_monitor.lock(); monitor && m_target == ETarget::SURFACE)
+-            g_pGlobalState->bumpSceneGeneration(monitor);
++        // GlOS: other glass hears of it through noteFrame().
+     } else if (const auto& config = g_pGlobalState->config;
+                config.layersForceLiveResample && **config.layersForceLiveResample) {
+         // keep frames flowing so the forced per-frame resample actually runs
+@@ -344,7 +345,7 @@ void CGlassLayerSurface::markBackgroundDirty() {
+         return;
+ 
+     const auto& config = g_pGlobalState->config;
+-    const int64_t fps = config.layersLiveResampleFps ? **config.layersLiveResampleFps : 0;
++    const int64_t fps = Glos::Ease::followFps(config.layersLiveResampleFps ? **config.layersLiveResampleFps : 0);
+     const auto now = std::chrono::steady_clock::now();
+     if (fps > 0) {
+         const auto interval = std::chrono::nanoseconds(1'000'000'000 / fps);
+@@ -408,6 +409,20 @@ std::optional<CBox> CGlassLayerSurface::sampleRegionBox(PHLMONITOR monitor, cons
+     return regionBoundingBoxAbsolute(monitor, layerBox);
+ }
+ 
++size_t CGlassLayerSurface::behind(const PHLMONITOR& monitor) const {
++    return Glos::Ease::behind(monitor, m_sampleMap, this, true);
++}
++
++void CGlassLayerSurface::noteFrame(const PHLMONITOR& monitor) {
++    const auto layerSurface = m_layerSurface.lock();
++    const auto box          = layerSurface && layerSurface->m_monitor.lock() == monitor ? pixelBox(monitor) : std::nullopt;
++    if (!box)
++        return;
++    Glos::Ease::SPart part{this, 0, *box, false};
++    Hash::hashCombine(part.look, box->x, box->y, box->w, box->h, contentAnimating() ? g_pGlobalState->frameSerial : uint64_t{0});
++    g_pGlobalState->sceneParts[monitor->m_id].push_back(part);
++}
++
+ bool CGlassLayerSurface::wantsBackgroundResample(PHLMONITOR monitor, const CBox& layerBox, bool xray) const {
+     const auto layerSurface = m_layerSurface.lock();
+     if (!layerSurface)
+@@ -425,12 +440,13 @@ bool CGlassLayerSurface::wantsBackgroundResample(PHLMONITOR monitor, const CBox&
+     // region mode: the cached texture is still region-shrunk.
+     const bool regionBoxChanged = sampleRegionBox(monitor, layerBox) != m_cachedRegionSampleBox;
+ 
+-    // a popup's move bumps no scene generation (see damageIfMoved())
+-    const bool popupMoved = m_target == ETarget::POPUP && m_sampledPixelBox != layerBox;
++    // GlOS: it moved itself, or something moved behind it.
++    const bool moved         = m_sampledPixelBox != layerBox;
++    const bool changedBehind = behind(monitor) != m_behind && !Glos::Ease::waits(m_lastSampleAt);
+ 
+     return !m_hasCachedSample ||
+            g_pGlobalState->getSceneGeneration(monitor) != m_lastSceneGeneration ||
+-           isAnimating || m_backgroundDirty || forceLive || regionBoxChanged || popupMoved ||
++           isAnimating || m_backgroundDirty || forceLive || regionBoxChanged || moved || changedBehind ||
+            xray != m_cachedFromSnapshot;
+ }
+ 
+@@ -507,7 +523,7 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
+         const SResolveContext resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+ 
+         float blurStrength   = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+-        int downscale        = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
++        int downscale        = Glos::Ease::downscale(blurStrength);
+ 
+         GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, xray ? snapshot : source, sampleBox, m_sampleMap, downscale);
+         // only here: a deferred or cached frame keeps compositing the old texture
+@@ -530,10 +546,17 @@ void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONIT
+         m_hasCachedSample      = true;
+         m_cachedFromSnapshot   = xray;
+         m_lastSceneGeneration  = currentGeneration;
++        m_behind               = behind(monitor);
++        m_lastSampleAt         = std::chrono::steady_clock::now();
+         m_backgroundDirty      = false;
+     } else {
+         // background unchanged, reuse cached blur — skip 7 GPU operations
+         Diagnostics::recordLayerCacheHit(monitorId);
++        // GlOS: glass that waits its turn must see the last move too.
++        if (!m_deferredResampleAt && behind(monitor) != m_behind) {
++            m_deferredResampleAt = m_lastSampleAt + Glos::Ease::WAIT;
++            BackgroundDamageObserver::deferResample(*m_deferredResampleAt);
++        }
+     }
+ 
+     // The gain: measured over the box the sample was taken from, the blur region in region mode, else the
+diff --git a/src/GlassLayerSurface.hpp b/src/GlassLayerSurface.hpp
+index a8b40e0..feef5f6 100644
+--- a/src/GlassLayerSurface.hpp
++++ b/src/GlassLayerSurface.hpp
+@@ -113,6 +113,9 @@ class CGlassLayerSurface {
+     // any scale != 1 or monitor position != (0,0).
+     [[nodiscard]] std::optional<CBox> regionBoundingBoxGlobal() const;
+ 
++    // GlOS: this piece of glass as it stands in the frame that begins.
++    void noteFrame(const PHLMONITOR& monitor);
++
+   private:
+     PHLLSREF     m_layerSurface;
+     WP<Desktop::View::CPopup> m_popup;
+@@ -154,6 +157,10 @@ class CGlassLayerSurface {
+     // Scene generation at last blur — skip re-sampling when only the layer
+     // surface content changed (e.g. clock tick) but the background didn't.
+     uint64_t     m_lastSceneGeneration = 0;
++    // GlOS: what lay behind at the last real sample, and when that was.
++    size_t       m_behind = 0;
++    std::chrono::steady_clock::time_point m_lastSampleAt{};
++    [[nodiscard]] size_t behind(const PHLMONITOR& monitor) const;
+ 
+     // Transformed blur region computed by sampleAndRedirect() this frame
+     // (PROTOCOL_REGION only, empty otherwise), reused by compositeAndRestore()'s
+diff --git a/src/GlassPassElement.cpp b/src/GlassPassElement.cpp
+index 3d72a01..43b27e1 100644
+--- a/src/GlassPassElement.cpp
++++ b/src/GlassPassElement.cpp
+@@ -45,6 +45,9 @@ std::optional<CBox> CGlassPassElement::paddedLogicalBox(Render::CRenderContext&
+     if (!box)
+         return std::nullopt;
+ 
++    if (const auto bend = Glos::bendOf(window, monitor)) // GlOS
++        box = bend->sampleBox(*box);
++
+     // IPassElement::boundingBox() is a monitor-local LOGICAL coordinate
+     // contract; computeWindowBox() returns physical pixels for renderPass()'s
+     // own use, so convert back and expand by our sampling padding here.
+diff --git a/src/GlassRenderer.cpp b/src/GlassRenderer.cpp
+index 740e086..923b46d 100644
+--- a/src/GlassRenderer.cpp
++++ b/src/GlassRenderer.cpp
+@@ -274,6 +274,20 @@ void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sam
+     glBlitFramebuffer(srcX0, srcY0, srcX1, srcY1,
+                       dstX0, dstY0, dstX1, dstY1,
+                       GL_COLOR_BUFFER_BIT, GL_LINEAR);
++
++    // GlOS: past the edge of the screen the picture goes on in its last colours. Black there would be blurred into a dark rim.
++    if (destinationClamped && dstX1 > dstX0 && dstY1 > dstY0) {
++        if (dstX0 > 0)
++            glBlitFramebuffer(srcX0, srcY0, srcX0 + 1, srcY1, 0, dstY0, dstX0, dstY1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++        if (dstX1 < sampleWidth)
++            glBlitFramebuffer(srcX1 - 1, srcY0, srcX1, srcY1, dstX1, dstY0, sampleWidth, dstY1, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++        g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, fbId(sampleFramebuffer));
++        if (dstY0 > 0)
++            glBlitFramebuffer(0, dstY0, sampleWidth, dstY0 + 1, 0, 0, sampleWidth, dstY0, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++        if (dstY1 < sampleHeight)
++            glBlitFramebuffer(0, dstY1 - 1, sampleWidth, dstY1, 0, dstY1, sampleWidth, sampleHeight, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++        g_pHyprOpenGL->bindFramebuffer(GL_READ_FRAMEBUFFER, fbId(sourceFramebuffer));
++    }
+ }
+ 
+ void blendOwnContent(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window,
+@@ -406,6 +420,7 @@ void blendOwnContent(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& samp
+ void blurBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer> sampleFramebuffer, float radius,
+                      int iterations, SP<Render::IFramebuffer> callerFramebuffer,
+                      SP<Render::IFramebuffer>* temporaryFramebuffer) {
++    Glos::Ease::worked();
+     auto& shaderManager = g_pGlobalState->shaderManager;
+     if (!sampleFramebuffer || !callerFramebuffer || radius <= 0.0f || iterations <= 0 || !shaderManager.isInitialized())
+         return;
+@@ -554,7 +569,7 @@ void applyGlassEffect(Render::CRenderContext& ctx,
+                        float alpha, const std::array<float, 4>& radii, float roundingPower,
+                        const SSampleMap& sampleMap, const SResolveContext& resolveContext,
+                        const SMaskInfo* mask, float focusLight, const SFrostInput* frost, std::optional<float> gainAlpha,
+-                       const SAdaptiveMap* adaptiveMap) {
++                       const SAdaptiveMap* adaptiveMap, const Glos::SBend* bend, const CBox* bendSampleBox) {
+     if (!sampleFramebuffer || !targetFramebuffer)
+         return;
+ 
+@@ -580,7 +595,9 @@ void applyGlassEffect(Render::CRenderContext& ctx,
+     const bool  contoured = wantsContour && (program.features & GLASS_FEATURE_CONTOUR);
+ 
+     // No transform: the pass is drawn unrotated, as Hyprland's own elements project their boxes.
+-    Mat3x3 glMatrix = g_pHyprRenderer->projectBoxToTarget(ctx, box);
++    // GlOS: a bent window is drawn as a mesh over the box it reaches.
++    const CBox drawnBox = bend ? bend->reach(box) : box;
++    Mat3x3 glMatrix = g_pHyprRenderer->projectBoxToTarget(ctx, drawnBox);
+     auto texture    = sampleFramebuffer->getTexture();
+ 
+     glMatrix.transpose();
+@@ -664,7 +681,7 @@ void applyGlassEffect(Render::CRenderContext& ctx,
+         resolveContext, &SPresetValues::refractionStrength, &SOverridableConfig::refractionStrength, GlobalDefaults::REFRACTION_STRENGTH);
+     glUniform1f(uniforms.refractionStrength,  std::isfinite(refractionStrengthValue) ? refractionStrengthValue : 0.0f);
+     glUniform1f(uniforms.noiseStrength,       resolvePresetFloat(resolveContext, &SPresetValues::noiseStrength, &SOverridableConfig::noiseStrength));
+-    glUniform1f(uniforms.chromaticAberration, resolvePresetFloat(resolveContext, &SPresetValues::chromaticAberration, &SOverridableConfig::chromaticAberration));
++    glUniform1f(uniforms.chromaticAberration, Glos::Ease::level() >= Glos::Ease::SOFT ? 0.0f : resolvePresetFloat(resolveContext, &SPresetValues::chromaticAberration, &SOverridableConfig::chromaticAberration));
+     glUniform1f(uniforms.fresnelStrength,     resolvePresetFloat(resolveContext, &SPresetValues::fresnelStrength, &SOverridableConfig::fresnelStrength));
+     glUniform1f(uniforms.specularStrength,    resolvePresetFloat(resolveContext, &SPresetValues::specularStrength, &SOverridableConfig::specularStrength));
+     glUniform1f(uniforms.specularAngle,       resolvePresetFloat(resolveContext, &SPresetValues::specularAngle, &SOverridableConfig::specularAngle));
+@@ -683,6 +700,14 @@ void applyGlassEffect(Render::CRenderContext& ctx,
+     // bevel width is defined in logical px; scale it to framebuffer px per monitor
+     glUniform1f(uniforms.monitorScale, monitorScale);
+ 
++    // GlOS: the glass of a bent window still shows what lies behind each point of it on the screen.
++    glUniform4f(uniforms.bentSample, bend && bendSampleBox ? bendSampleBox->x : 0.0f, bend && bendSampleBox ? bendSampleBox->y : 0.0f,
++        bend && bendSampleBox ? bendSampleBox->w : 0.0f, bend && bendSampleBox ? bendSampleBox->h : 0.0f);
++    glUniform1f(uniforms.bentShrink, bend ? bend->shrink : 1.0f);
++    glUniform2f(uniforms.bendPx,
++        std::max(resolvePresetFloat(resolveContext, &SPresetValues::bendIn, &SOverridableConfig::bendIn), 0.0f) * monitorScale,
++        std::max(resolvePresetFloat(resolveContext, &SPresetValues::bendUp, &SOverridableConfig::bendUp), 0.0f) * monitorScale);
++
+     if (features & GLASS_FEATURE_LENS_EDGE) {
+         const float reflection =
+             resolvePresetFloat(resolveContext, &SPresetValues::fresnelReflection, &SOverridableConfig::fresnelReflection);
+@@ -800,6 +825,20 @@ void applyGlassEffect(Render::CRenderContext& ctx,
+     glUniform4f(uniforms.radii, radii[0], radii[1], radii[2], radii[3]);
+     shader->setUniformFloat(SHADER_ROUNDING_POWER, safeRoundingPower);
+ 
++    if (bend) {
++        const auto vertices = bend->triangles(box, drawnBox);
++        glBindVertexArray(shader->getUniformLocation(SHADER_SHADER_UV_VAO));
++        g_pHyprOpenGL->bindArrayBuffer(shader->getUniformLocation(SHADER_SHADER_UV_VBO));
++        glBufferData(GL_ARRAY_BUFFER, sizeof(SMeshRenderVertex) * vertices.size(), vertices.data(), GL_DYNAMIC_DRAW);
++        const CBox damaged = ctx.m_data.damage.copy().intersect(drawnBox).getExtents();
++        g_pHyprOpenGL->scissor(ctx, damaged.w > 0 && damaged.h > 0 ? damaged : drawnBox, ctx.m_data.transformDamage);
++        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size()));
++        g_pHyprOpenGL->scissor(ctx, nullptr);
++        glBindVertexArray(0);
++        g_pHyprOpenGL->bindArrayBuffer(0);
++        return;
++    }
++
+     glBindVertexArray(shader->getUniformLocation(SHADER_SHADER_VAO));
+ 
+     // Only finalDamage is copied to the screen, and elementDamage (which finalDamage is a
+@@ -811,4 +850,18 @@ void applyGlassEffect(Render::CRenderContext& ctx,
+     g_pHyprOpenGL->scissor(ctx, nullptr);
+ }
+ 
++GLuint emptyTexture(Render::CRenderContext& ctx, const SP<Render::IFramebuffer>& callerFramebuffer) {
++    auto& empty = g_pGlobalState->emptyFramebuffer;
++    if (!empty) {
++        empty = g_pHyprRenderer->createFB("glos-empty");
++        empty->alloc(4, 4, DRM_FORMAT_ARGB8888);
++        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fbId(empty));
++        g_pHyprOpenGL->scissor(ctx, nullptr);
++        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
++        glClear(GL_COLOR_BUFFER_BIT);
++        g_pHyprOpenGL->bindFramebuffer(GL_FRAMEBUFFER, fbId(callerFramebuffer));
++    }
++    return empty->getTexture()->m_texID;
++}
++
+ } // namespace GlassRenderer
+diff --git a/src/GlassRenderer.hpp b/src/GlassRenderer.hpp
+index 64f02ec..2958607 100644
+--- a/src/GlassRenderer.hpp
++++ b/src/GlassRenderer.hpp
+@@ -2,6 +2,7 @@
+ 
+ #include "PluginConfig.hpp"
+ #include "SurfaceContrast.hpp"
++#include "Glos.hpp"
+ 
+ #include <algorithm>
+ #include <array>
+@@ -25,6 +26,10 @@ inline constexpr int SAMPLE_PADDING_PX = 60;
+ // resolution — weak blur at half-res shows visible pixelation.
+ inline constexpr int   BLUR_DOWNSCALE_MAX       = 2;
+ inline constexpr float BLUR_DOWNSCALE_THRESHOLD = 0.35f; // min blur_strength for downscale
++// GlOS: a strong frost samples at an eighth, so the same few passes blur four times wider.
++[[nodiscard]] constexpr int blurDownscaleFor(float blurStrength) noexcept {
++    return blurStrength >= 2.5f ? 8 : blurStrength >= BLUR_DOWNSCALE_THRESHOLD ? BLUR_DOWNSCALE_MAX : 1;
++}
+ 
+ // Tap cap in gaussianblur.frag's `min(int(ceil(blurRadius)), 8)` (Shaders.hpp) — the
+ // per-pass radius where taps stop tracking radius 1:1 and the shader's designed ~3 sigma
+@@ -261,6 +266,10 @@ void applyGlassEffect(Render::CRenderContext& ctx,
+                        float alpha, const std::array<float, 4>& radii, float roundingPower,
+                        const SSampleMap& sampleMap, const SResolveContext& resolveContext,
+                        const SMaskInfo* mask = nullptr, float focusLight = 0.0f, const SFrostInput* frost = nullptr,
+-                       std::optional<float> gainAlpha = std::nullopt, const SAdaptiveMap* adaptiveMap = nullptr);
++                       std::optional<float> gainAlpha = std::nullopt, const SAdaptiveMap* adaptiveMap = nullptr,
++                       const Glos::SBend* bend = nullptr, const CBox* bendSampleBox = nullptr);
++
++// GlOS: a texture with nothing in it.
++[[nodiscard]] GLuint emptyTexture(Render::CRenderContext& ctx, const SP<Render::IFramebuffer>& callerFramebuffer);
+ 
+ } // namespace GlassRenderer
+diff --git a/src/GlassSubsurfacePassElement.cpp b/src/GlassSubsurfacePassElement.cpp
+index 287a832..416f534 100644
+--- a/src/GlassSubsurfacePassElement.cpp
++++ b/src/GlassSubsurfacePassElement.cpp
+@@ -1,4 +1,5 @@
+ #include "GlassSubsurfacePassElement.hpp"
++#include "Glos.hpp"
+ #include "GlassRenderer.hpp"
+ #include "GlassSubsurfaceState.hpp"
+ #include "PluginConfig.hpp"
+@@ -9,6 +10,12 @@ CGlassSubsurfacePassElement::CGlassSubsurfacePassElement(SData data)
+     : m_data(std::move(data)) {}
+ 
+ std::vector<UP<IPassElement>> CGlassSubsurfacePassElement::draw(Render::CRenderContext& ctx) {
++    if (!m_data.bentRegion.empty()) {
++        if (m_data.state)
++            m_data.state->drawBent(ctx, m_data.monitor.lock(), m_data.pixelBox, m_data.bentRegion, m_data.alpha);
++        return {};
++    }
++
+     if (RenderGuards::shouldSkipGlass(ctx))
+         return {};
+ 
+@@ -24,6 +31,12 @@ std::vector<UP<IPassElement>> CGlassSubsurfacePassElement::draw(Render::CRenderC
+ }
+ 
+ std::optional<CBox> CGlassSubsurfacePassElement::boundingBox(Render::CRenderContext& ctx) {
++    if (!m_data.bentRegion.empty() && m_data.state) {
++        const auto monitor = m_data.monitor.lock();
++        const auto bend    = Glos::bendOf(m_data.state->window().lock(), monitor);
++        if (bend && monitor->m_scale > 0.0f)
++            return bend->sampleBox(m_data.pixelBox).scale(1.0 / monitor->m_scale).expand(GlassRenderer::SAMPLE_PADDING_PX);
++    }
+     // Hyprland asks again after draw() for an animated blur provider: our own
+     // redirect must not read as a foreign render, or it damages the whole monitor.
+     if (!m_redirected && RenderGuards::shouldSkipGlass(ctx))
+@@ -33,6 +46,8 @@ std::optional<CBox> CGlassSubsurfacePassElement::boundingBox(Render::CRenderCont
+ }
+ 
+ bool CGlassSubsurfacePassElement::needsLiveBlur(Render::CRenderContext& ctx) {
++    if (!m_data.bentRegion.empty())
++        return boundingBox(ctx).has_value();
+     if (currentDebugMode() == EDebugMode::GL_WORK_ONLY)
+         return false;
+ 
+diff --git a/src/GlassSubsurfacePassElement.hpp b/src/GlassSubsurfacePassElement.hpp
+index b2a7258..4f02d8e 100644
+--- a/src/GlassSubsurfacePassElement.hpp
++++ b/src/GlassSubsurfacePassElement.hpp
+@@ -19,6 +19,7 @@ class CGlassSubsurfacePassElement : public IPassElement {
+         CBox                                   pixelBox;       // monitor-local pixel box, render space; see SubsurfaceGeometry.hpp
+         PHLMONITORREF                          monitor;
+         float                                  alpha = 1.0f;
++        CRegion                                bentRegion; // GlOS: not empty for a panel of a bent window, drawn whole by this element
+     };
+ 
+     explicit CGlassSubsurfacePassElement(SData data);
+diff --git a/src/GlassSubsurfaceState.cpp b/src/GlassSubsurfaceState.cpp
+index 1c1fc63..4bfd36f 100644
+--- a/src/GlassSubsurfaceState.cpp
++++ b/src/GlassSubsurfaceState.cpp
+@@ -1,4 +1,6 @@
+ #include "GlassSubsurfaceState.hpp"
++#include "Glos.hpp"
++#include "RenderGuards.hpp"
+ #include "Diagnostics.hpp"
+ #include "GlassDecoration.hpp"
+ #include "Globals.hpp"
+@@ -101,11 +103,18 @@ std::string CGlassSubsurfaceState::resolvePresetName(SPresetHintOutcome* hintOut
+     return "default";
+ }
+ 
++std::string CGlassSubsurfaceState::windowPreset() const {
++    const auto window = m_window.lock();
++    const auto* deco  = window ? glassDecorationFor(window) : nullptr;
++    return deco ? deco->presetName() : std::string{};
++}
++
+ bool CGlassSubsurfaceState::wantsBackgroundResample(PHLMONITOR monitor, const CBox& pixelBox) const {
+     const bool movedOrResized = pixelBox.x != m_lastPixelBox.x || pixelBox.y != m_lastPixelBox.y ||
+                                 pixelBox.w != m_lastPixelBox.w || pixelBox.h != m_lastPixelBox.h;
+ 
+-    return !m_hasCachedSample || g_pGlobalState->getSceneGeneration(monitor) != m_lastSceneGeneration || movedOrResized;
++    return !m_hasCachedSample || g_pGlobalState->getSceneGeneration(monitor) != m_lastSceneGeneration || movedOrResized || m_backgroundDirty ||
++           windowPreset() != m_lastWindowPreset;
+ }
+ 
+ void CGlassSubsurfaceState::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& pixelBox, float alpha) {
+@@ -150,7 +159,7 @@ void CGlassSubsurfaceState::sampleAndRedirect(Render::CRenderContext& ctx, PHLMO
+         const SResolveContext  resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+ 
+         float blurStrength = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+-        int   downscale    = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
++        int   downscale    = Glos::Ease::downscale(blurStrength);
+ 
+         GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, source, pixelBox, m_sampleMap, downscale);
+ 
+@@ -172,6 +181,8 @@ void CGlassSubsurfaceState::sampleAndRedirect(Render::CRenderContext& ctx, PHLMO
+         m_hasCachedSample     = true;
+         m_lastSceneGeneration = currentGeneration;
+         m_lastPixelBox        = pixelBox;
++        m_backgroundDirty     = false;
++        m_lastWindowPreset    = windowPreset();
+     } else {
+         // background unchanged, reuse cached blur
+         Diagnostics::recordSubsurfaceCacheHit(monitorId);
+@@ -404,3 +415,39 @@ void CGlassSubsurfaceState::compositeAndRestore(Render::CRenderContext& ctx, PHL
+     m_lastMonitorName    = monitor->m_name;
+     m_hasDrawnOnce       = true;
+ }
++
++void CGlassSubsurfaceState::drawBent(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& pixelBox, CRegion& region, float alpha) {
++    auto& shaderManager = g_pGlobalState->shaderManager;
++    shaderManager.initializeIfNeeded();
++    const auto bend   = Glos::bendOf(m_window.lock(), monitor);
++    const auto source = ctx.m_data.currentFB;
++    if (!shaderManager.isInitialized() || !bend || !source || RenderGuards::isForeignRender(ctx))
++        return;
++
++    const std::string     preset         = resolvePresetName();
++    const SResolveContext resolveContext = {preset, resolveThemeIsDark(), g_pGlobalState->config, g_pGlobalState->customPresets};
++    const float           blurStrength   = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
++    const int             downscale      = Glos::Ease::downscale(blurStrength);
++    const int             iterations = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++    const CBox            sampleBox  = bend->sampleBox(pixelBox);
++
++    GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, source, sampleBox, m_sampleMap, downscale);
++    GlassRenderer::blurBackground(ctx, m_sampleFramebuffer, blurStrength * 12.0f / downscale, iterations, source);
++    m_hasCachedSample = false; // the resting panel takes its own again
++
++    GlassRenderer::SMaskInfo maskInfo;
++    const auto               extents = region.getExtents().intersection(pixelBox);
++    maskInfo.textureId               = GlassRenderer::emptyTexture(ctx, source);
++    maskInfo.target                  = GL_TEXTURE_2D;
++    maskInfo.uvScale                 = {1.0, 1.0};
++    maskInfo.maskMode                = 1;
++    maskInfo.alphaThreshold          = 0.0f;
++    maskInfo.glassBoxOffsetPx        = extents.pos() - pixelBox.pos();
++    maskInfo.glassBoxSizePx          = extents.size();
++    maskInfo.regionRectCount         = 1;
++    maskInfo.regionRects[0]          = {static_cast<float>(extents.x - pixelBox.x), static_cast<float>(extents.y - pixelBox.y), static_cast<float>(extents.w), static_cast<float>(extents.h)};
++    const auto& config               = g_pGlobalState->config;
++    const float radius               = std::max(config.subsurfacesRadius ? static_cast<float>(**config.subsurfacesRadius) : 13.0f, 0.0f) * monitor->m_scale;
++    GlassRenderer::applyGlassEffect(ctx, m_sampleFramebuffer, source, pixelBox, alpha, {radius, radius, radius, radius}, 2.0f, m_sampleMap, resolveContext, &maskInfo, 0.0f, nullptr,
++                                    std::nullopt, nullptr, &*bend, &sampleBox);
++}
+diff --git a/src/GlassSubsurfaceState.hpp b/src/GlassSubsurfaceState.hpp
+index 2169324..d1f35c9 100644
+--- a/src/GlassSubsurfaceState.hpp
++++ b/src/GlassSubsurfaceState.hpp
+@@ -59,6 +59,12 @@ class CGlassSubsurfaceState {
+     void compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& pixelBox,
+                               CRegion& transformedRegion, float alpha);
+ 
++    // GlOS: the panel of a bent window (wobble, genie, open windows view): glass alone, bent like the window.
++    void drawBent(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& pixelBox, CRegion& region, float alpha);
++
++    // GlOS: what lies behind the window changed, so the window's glass is sampled again, and this item on top of it.
++    void markBackgroundDirty() { m_backgroundDirty = true; }
++
+     [[nodiscard]] bool alive() const { return !m_surface.expired(); }
+     [[nodiscard]] bool redirectedThisFrame() const { return m_redirectedThisFrame; }
+ 
+@@ -90,6 +96,10 @@ class CGlassSubsurfaceState {
+ 
+     uint64_t m_lastSceneGeneration = 0;
+ 
++    bool        m_backgroundDirty = false;
++    std::string m_lastWindowPreset; // the window's own glass is part of what this item samples
++    [[nodiscard]] std::string windowPreset() const;
++
+     // Set at the end of sampleAndRedirect() when currentFB was actually
+     // redirected this frame; cleared by compositeAndRestore() after it reads
+     // it. Same discard-safety net as CGlassLayerSurface::m_redirectedThisFrame.
+diff --git a/src/Globals.hpp b/src/Globals.hpp
+index 7bea61b..35917e8 100644
+--- a/src/Globals.hpp
++++ b/src/Globals.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "Contour.hpp"
++#include "Ease.hpp"
+ #include "GlassLayerSurface.hpp"
+ #include "Hash.hpp"
+ #include "PluginConfig.hpp"
+@@ -133,6 +134,9 @@ struct SGlobalState {
+     };
+     std::unordered_map<MONITORID, SRenderFingerprint> renderFingerprints;
+ 
++    // GlOS: the same frame part by part, so that a move is only news to the glass it happens behind.
++    std::unordered_map<MONITORID, std::vector<Glos::Ease::SPart>> sceneParts;
++
+     // Surface-commit observation driving the layer live resample: the
+     // subscriptions that discover surfaces, and one commit/destroy pair per
+     // watched surface. Owned here for the same reason as `listeners`: PLUGIN_EXIT
+@@ -208,6 +212,7 @@ struct SGlobalState {
+ 
+     // Render::CRenderPass::add hook (subsurface item glass, layer popup glass)
+     CFunctionHook* renderPassAddHook                = nullptr;
++    SP<Render::IFramebuffer> emptyFramebuffer; // GlOS: see GlassRenderer::emptyTexture()
+     bool           renderPassAddSymbolFound         = false; // for the failure notification text
+     bool           renderPassAddHookFailureNotified = false;
+ 
+diff --git a/src/Glos.cpp b/src/Glos.cpp
+new file mode 100644
+index 0000000..883df34
+--- /dev/null
++++ b/src/Glos.cpp
+@@ -0,0 +1,1728 @@
++#include <any>
++#include <array>
++#include <chrono>
++#include <cmath>
++#include <list>
++#include <map>
++#include <memory>
++#include <numbers>
++#include <ranges>
++#include <span>
++#include <string>
++#include <unordered_map>
++#include <variant>
++
++#include <cairo/cairo.h>
++
++#include <hyprland/src/pointer/PointerManager.hpp>
++#include <hyprland/src/helpers/math/Math.hpp>
++#include <hyprland/src/helpers/memory/Memory.hpp>
++#define private public
++#include <hyprland/src/protocols/SessionLock.hpp>
++#include <hyprland/src/protocols/XDGShell.hpp>
++#include <hyprland/src/helpers/DeformableMesh.hpp>
++#undef private
++
++#include <hyprland/src/desktop/view/window/Window.hpp>
++#include <hyprland/src/render/Renderer.hpp>
++
++// The mesh of the wobble and the grip of a drag have no public door.
++#define private public
++#include <hyprland/src/layout/supplementary/DragController.hpp>
++#include <hyprland/src/protocols/ServerDecorationKDE.hpp>
++#include <hyprland/src/protocols/ToplevelExport.hpp>
++#include <hyprland/src/desktop/view/window/WaylandBackend.hpp>
++#include <hyprland/src/protocols/XDGDecoration.hpp>
++#include <hyprland/src/render/transformer/WobbleTransformer.hpp>
++#undef private
++
++#include "Glos.hpp"
++#include "GlassDecoration.hpp"
++#include "GlassRenderer.hpp"
++#include "Globals.hpp"
++#include "Hash.hpp"
++#include "PluginConfig.hpp"
++#include "RenderGuards.hpp"
++
++#include <GLES3/gl32.h>
++#include <hyprland/src/animation/AnimationManager.hpp>
++#include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
++#include <hyprland/src/desktop/state/FocusState.hpp>
++#include <hyprland/src/desktop/state/ViewHitTester.hpp>
++#include <hyprland/src/desktop/state/ViewState.hpp>
++#include <hyprland/src/desktop/state/WindowState.hpp>
++#include <hyprland/src/desktop/view/window/WindowEffectsController.hpp>
++#include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
++#include <hyprland/src/event/EventBus.hpp>
++#include <hyprland/src/ipc/s2/S2.hpp>
++#include <hyprland/src/layout/LayoutManager.hpp>
++#include <hyprland/src/managers/SeatManager.hpp>
++#include <hyprland/src/protocols/ForeignToplevelWlr.hpp>
++#include <hyprland/src/managers/SessionLockManager.hpp>
++#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
++#include <hyprland/src/managers/input/InputManager.hpp>
++#include <hyprland/src/output/Monitor.hpp>
++#include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
++#include <hyprland/src/protocols/XDGShell.hpp>
++#include <hyprland/src/protocols/core/Compositor.hpp>
++#include <hyprland/src/render/OpenGL.hpp>
++#include <hyprland/src/render/pass/ClearPassElement.hpp>
++#include <hyprland/src/render/pass/TexPassElement.hpp>
++#include <hyprland/src/render/transformer/TransformerList.hpp>
++#include <hyprland/src/state/MonitorState.hpp>
++
++extern "C" {
++#include <lauxlib.h>
++#include <lua.h>
++}
++
++using Clock = std::chrono::steady_clock;
++
++namespace {
++
++constexpr int   TOP = 42, SIDE = 6; // the frame, in units: whole pixels at the usual scales
++constexpr int   EDGE = 7;           // how far outside a window its edge can be caught
++constexpr float CORNER = 22, INNER_CORNER = 14;
++constexpr int   CAPS_ROOM = 22;     // around the buttons, for their glow
++
++struct SLook {
++    std::array<float, 4> tint{1, 1, 1, .28f};
++    std::array<float, 3> ink{.02f, .13f, .23f};
++    std::array<float, 4> idle{.24f, .34f, .45f, .42f};
++    bool                 dim = false, lights = false;
++} s_look;
++
++// Who heard an app's wish to be moved before this did; put back at the end.
++struct SMove {
++    WP<CXDGToplevelResource>                               window;
++    decltype(std::declval<CXdgToplevel>().requests.move) before;
++};
++std::vector<SMove> s_moves;
++
++struct SWindowNotes {
++    PHLWINDOWREF        window;
++    bool                filled = false; // covers the whole screen, with square corners
++    bool                framed = false;
++    bool                shadow = false; // it kept room for a shadow around itself
++    bool                own    = false; // it draws its own frame without a word about it, as apps built for GNOME do
++    int                 hover  = -1;    // the button under the pointer: 0 minimise, 1 maximise, 2 close, 3 none of them but on the group
++    Vector2D            pointer{-1000, -1000};
++    CHyprSignalListener asks, shape;
++    std::string         titleText;
++    float               titleScale = 0;
++    int                 titleRoom  = 0;
++    std::array<float, 3> titleInk{};
++    SP<Render::ITexture> title, glow;
++    IHyprWindowDecoration* deco = nullptr;
++};
++std::list<SWindowNotes>          s_notes;
++std::vector<CHyprSignalListener> s_listeners;
++
++// Hyprland tells every app that it is maximised. Then its own button would show the wrong sign and ask for the wrong thing.
++CXDGToplevelResource* toplevelOf(const PHLWINDOW& window) {
++    auto*      backend = dynamic_cast<Desktop::View::CWaylandBackend*>(&window->backend());
++    const auto surface = backend ? backend->m_resource.lock() : nullptr;
++    return surface ? surface->m_toplevel.lock().get() : nullptr;
++}
++void tellFilled(const PHLWINDOW& window, bool filled) {
++    if (auto* toplevel = toplevelOf(window))
++        toplevel->setMaximized(filled);
++    else
++        window->backend().setMaximized(filled);
++}
++
++SWindowNotes* notesOf(const PHLWINDOW& window) {
++    for (auto& n : s_notes)
++        if (n.window == window)
++            return &n;
++    return nullptr;
++}
++
++SP<Event::CEventBus::CCustomEvent> s_grab, s_drag, s_drop, s_ask, s_posed, s_edge, s_top;
++
++using Kind = Event::CEventBus::CCustomEvent;
++
++double ease(double t) { // the drawing's cubic-bezier(.2,.8,.2,1), close enough: quick start, long settle
++    t = std::clamp(t, 0.0, 1.0);
++    return 1.0 - std::pow(1.0 - t, 3.2);
++}
++
++// ── Poses: a window drawn somewhere else than it is ──────────────────────────
++
++// A flat picture anywhere in space: x*w, y*w and w are straight functions of the place on the window.
++struct SPlane {
++    std::array<double, 9> v{}; // corner, across, down: each (x*w, y*w, w), in units of the monitor
++    [[nodiscard]] Vector2D at(double a, double b) const {
++        const double w = std::max(v[2] + a * v[5] + b * v[8], 1e-3);
++        return {(v[0] + a * v[3] + b * v[6]) / w, (v[1] + a * v[4] + b * v[7]) / w};
++    }
++    static SPlane flat(const CBox& box) { return {{box.x, box.y, 1, box.w, 0, 0, 0, box.h, 0}}; }
++    static SPlane mix(const SPlane& a, const SPlane& b, double t) {
++        SPlane out;
++        for (size_t i = 0; i < 9; ++i)
++            out.v[i] = a.v[i] + (b.v[i] - a.v[i]) * t;
++        return out;
++    }
++};
++
++CBox framedBox(const PHLWINDOW& window, bool goal = false) {
++    auto box = goal ? window->geometricBox(Desktop::View::IGeometric::GEOMETRIC_GOAL) : window->getWindowMainSurfaceBox();
++    box.addExtents(Glos::frameOf(window));
++    return box;
++}
++
++class CPose : public Render::IWindowTransformer {
++  public:
++    explicit CPose(PHLWINDOWREF window) : m_window(std::move(window)) {}
++
++    void lay(const std::optional<SPlane>& plane, int ms) {
++        const auto window = m_window.lock();
++        if (!window)
++            return;
++        damage();
++        const auto rest = restPlane(window);
++        m_from  = m_on && !m_genie ? now(window) : rest;
++        m_to    = plane.value_or(rest);
++        m_home  = !plane;
++        m_genie = false;
++        begin(ms);
++    }
++
++    void pour(double x, double y, double width, bool in, int ms) {
++        // turned round halfway: it goes back from where it is
++        const double back = m_on && m_genie && m_moving && in != m_in ? 1.0 - progress() : 0.0;
++        m_icon  = {x, y};
++        m_wide  = width;
++        m_in    = in;
++        m_genie = true;
++        m_home  = !in;
++        begin(ms);
++        m_start -= std::chrono::milliseconds(static_cast<int>(back * ms));
++    }
++
++    void stop() {
++        damage();
++        m_on = m_moving = false;
++    }
++
++    // One step of the clock. False once it rests.
++    bool tick() {
++        if (!m_moving)
++            return false;
++        damage();
++        if (progress() < 1.0) {
++            damage();
++            return true;
++        }
++        m_moving = false;
++        if (m_home)
++            m_on = false;
++        damage();
++        if (const auto window = m_window.lock())
++            (void)s_posed->emit({PHLWINDOWREF{window}, std::string(m_genie && m_in ? "away" : m_home ? "home" : "pose")});
++        return false;
++    }
++
++    [[nodiscard]] Vector2D place(const PHLWINDOW& window, const Vector2D& units) const {
++        const CBox   box = local(window);
++        const double a = (units.x - box.x) / std::max(box.w, 1.0), b = (units.y - box.y) / std::max(box.h, 1.0);
++        return m_genie ? poured(box, a, b) : now(window).at(a, b);
++    }
++
++    [[nodiscard]] float shrink(const PHLWINDOW& window) const {
++        const CBox box = local(window);
++        const auto l = place(window, box.pos()), r = place(window, {box.x + box.w, box.y + box.h});
++        return std::clamp(static_cast<float>((r - l).size() / std::max(box.size().size(), 1.0)), 0.05f, 1.0f);
++    }
++
++    Render::SWindowTransformBuffer transform(Render::CRenderContext& ctx, const Render::SWindowTransformBuffer& in, const Render::SWindowTransformContext& context) override {
++        const auto window = m_window.lock();
++        if (!m_on || context.standalone || context.renderingSnapshot || !context.monitor || !window || !in.framebuffer || !in.framebuffer->getTexture())
++            return in;
++
++        const double scale  = context.monitor->m_scale;
++        const auto   canvas = Render::pixelBoxForLogical(context.outputBox.copy().expand(1.0 / scale), scale);
++        if (canvas.empty())
++            return in;
++        const auto out = g_pHyprRenderer->getWorkBuffer(ctx, canvas.size());
++        if (!out)
++            return {.framebuffer = in.framebuffer, .box = in.box, .success = false};
++
++        Glos::SBend bend;
++        bend.at = [this, window, scale](const Vector2D& p) { return place(window, p / scale) * scale; };
++        // the shadow around the window comes along, so the whole picture is bent, not the window's box alone
++        const auto vertices = bend.triangles(in.box, canvas);
++
++        Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
++        auto                                 state = ctx.saveDrawState();
++        auto&                                data  = ctx.m_data;
++        g_pHyprRenderer->bindFB(ctx, out);
++        data.damage = CRegion{0, 0, static_cast<int>(canvas.w), static_cast<int>(canvas.h)};
++        data.fbSize = canvas.size();
++        g_pHyprRenderer->setProjectionType(ctx, Render::RPT_EXPORT);
++        g_pHyprRenderer->draw(ctx, CClearPassElement::SClearData{CHyprColor(0, 0, 0, 0)});
++        Render::GL::g_pHyprOpenGL->renderTextureMesh(ctx, in.framebuffer->getTexture(), CBox{{}, canvas.size()}, vertices,
++                                                     Render::GL::CHyprOpenGLImpl::STextureRenderData{.damage = &data.damage, .a = 1.F, .allowCustomUV = true});
++        return {.framebuffer = out, .box = canvas};
++    }
++
++    int  priority() const override { return 20; } // after the wobble
++    bool active() const override { return m_on && !m_window.expired(); }
++    bool blocksDirectScanout() const override { return active(); }
++
++    CBox transformedExtents(const CBox& box) const override {
++        const auto window = m_window.lock();
++        if (!m_on || !window)
++            return box;
++        Glos::SBend bend;
++        bend.at = [this, window](const Vector2D& p) { return place(window, p); };
++        return bend.reach(box).expand(3);
++    }
++    CBox sourceBoxForOutput(const CBox&, const CBox& input) const override { return input; }
++
++    bool   m_on = false, m_moving = false;
++
++  private:
++    PHLWINDOWREF      m_window;
++    SPlane            m_from, m_to;
++    bool              m_home = false, m_genie = false, m_in = false;
++    Vector2D          m_icon;
++    double            m_wide = 40;
++    int               m_ms = 0;
++    Clock::time_point m_start{};
++
++    void begin(int ms) {
++        m_ms     = std::max(ms, 1);
++        m_start  = Clock::now();
++        m_on     = true;
++        m_moving = ms > 0;
++        damage();
++        if (Animation::mgr())
++            Animation::mgr()->requestTick();
++    }
++    [[nodiscard]] double progress() const {
++        return m_moving ? std::clamp(std::chrono::duration<double, std::milli>(Clock::now() - m_start).count() / m_ms, 0.0, 1.0) : 1.0;
++    }
++    [[nodiscard]] static CBox local(const PHLWINDOW& window) {
++        const auto monitor = window->m_monitor.lock();
++        auto       box     = framedBox(window);
++        return monitor ? box.translate(-monitor->m_position) : box;
++    }
++    [[nodiscard]] static SPlane restPlane(const PHLWINDOW& window) { return SPlane::flat(local(window)); }
++    [[nodiscard]] SPlane        now(const PHLWINDOW& window) const {
++        return SPlane::mix(m_from, m_home ? restPlane(window) : m_to, ease(progress()));
++    }
++    // Poured into the taskbar like water into a bottle: first the sides lean towards the icon, then the window slides down between them.
++    [[nodiscard]] Vector2D poured(const CBox& box, double a, double b) const {
++        const double t = m_in ? progress() : 1.0 - progress();
++        const auto   soft = [](double x) { x = std::clamp(x, 0.0, 1.0); return x * x * (3 - 2 * x); };
++        const double lean = soft(t / 0.45), slide = std::pow(std::clamp((t - 0.18) / 0.82, 0.0, 1.0), 1.7);
++        const double top = box.y + (m_icon.y - box.y) * slide, bottom = box.y + box.h + (m_icon.y - box.y - box.h) * lean;
++        const double y    = top + b * (std::max(bottom, top) - top);
++        const double down = std::clamp((y - box.y) / std::max(m_icon.y - box.y, 1.0), 0.0, 1.0);
++        const double neck = lean * (0.5 - 0.5 * std::cos(down * std::numbers::pi));
++        const double left = box.x + (m_icon.x - m_wide / 2 - box.x) * neck, right = box.x + box.w + (m_icon.x + m_wide / 2 - box.x - box.w) * neck;
++        return {left + a * (right - left), y};
++    }
++    // The glass samples a margin around itself, which has to be fresh too.
++    void damage() const {
++        if (const auto window = m_window.lock()) {
++            const auto monitor = window->m_monitor.lock();
++            g_pHyprRenderer->damageWindow(window);
++            if (monitor && m_on)
++                g_pHyprRenderer->damageBox(transformedExtents(local(window)).translate(monitor->m_position).expand(80));
++        }
++    }
++};
++
++CPose* poseOf(const PHLWINDOW& window, bool make = false) {
++    if (!window || !window->effects().transformers())
++        return nullptr;
++    const auto& list = window->effects().transformers();
++    if (auto* pose = list->get<CPose>())
++        return pose;
++    return make ? list->emplace<CPose>(PHLWINDOWREF{window}) : nullptr;
++}
++
++const Render::CWobbleTransformer* wobbleOf(const PHLWINDOW& window) {
++    if (!window || !window->effects().transformers())
++        return nullptr;
++    const auto* found = window->effects().transformers()->get<Render::CWobbleTransformer>();
++    return found && found->active() ? found : nullptr;
++}
++
++} // namespace
++
++// ── Bends ────────────────────────────────────────────────────────────────────
++
++namespace Glos {
++
++CBox SBend::reach(const CBox& box) const {
++    constexpr int N = 12;
++    double        l = 1e9, t = 1e9, r = -1e9, b = -1e9;
++    for (int y = 0; y <= N; ++y)
++        for (int x = 0; x <= N; ++x) {
++            const auto p = at({box.x + box.w * x / N, box.y + box.h * y / N});
++            l = std::min(l, p.x), t = std::min(t, p.y), r = std::max(r, p.x), b = std::max(b, p.y);
++        }
++    return {std::floor(l), std::floor(t), std::ceil(r) - std::floor(l), std::ceil(b) - std::floor(t)};
++}
++
++CBox SBend::sampleBox(const CBox& box) const {
++    constexpr double STEP = 96;
++    const CBox       r    = reach(box);
++    const double     w = std::ceil((r.w + 8) / STEP) * STEP, h = std::ceil((r.h + 8) / STEP) * STEP;
++    return {std::floor(r.x - (w - r.w) / 2), std::floor(r.y - (h - r.h) / 2), w, h};
++}
++
++std::vector<SMeshRenderVertex> SBend::triangles(const CBox& box, const CBox& out) const {
++    constexpr int                  N = 20;
++    std::vector<SMeshRenderVertex> grid, all;
++    grid.reserve((N + 1) * (N + 1));
++    all.reserve(N * N * 6);
++    for (int y = 0; y <= N; ++y)
++        for (int x = 0; x <= N; ++x) {
++            const float u = static_cast<float>(x) / N, v = static_cast<float>(y) / N;
++            const auto  p = at({box.x + box.w * u, box.y + box.h * v});
++            grid.push_back({static_cast<float>((p.x - out.x) / out.w), static_cast<float>((p.y - out.y) / out.h), u, v});
++        }
++    for (int y = 0; y < N; ++y)
++        for (int x = 0; x < N; ++x) {
++            const int i = y * (N + 1) + x;
++            for (const int k : {i, i + N + 1, i + 1, i + 1, i + N + 1, i + N + 2})
++                all.push_back(grid[k]);
++        }
++    return all;
++}
++
++bool bent(const PHLWINDOW& window) {
++    const auto* pose = poseOf(window);
++    return (pose && pose->m_on) || wobbleOf(window);
++}
++
++std::optional<SBend> bendOf(const PHLWINDOW& window, const PHLMONITOR& monitor) {
++    if (!window || !monitor || !bent(window))
++        return std::nullopt;
++
++    const double scale  = monitor->m_scale;
++    const auto*  pose   = poseOf(window);
++    const auto*  wobble = wobbleOf(window);
++    if (pose && !pose->m_on)
++        pose = nullptr;
++
++    const CBox box = window->getFullWindowBoundingBox().translate(window->presentation().floatingOffset() - monitor->m_position);
++    SBend      bend;
++    bend.at = [=](const Vector2D& px) {
++        Vector2D p = px / scale;
++        if (wobble) {
++            const auto&  mesh = wobble->m_mesh;
++            const int    n    = static_cast<int>(mesh.m_verticesPerEdge);
++            const double x = std::clamp((p.x - box.x) / box.w, 0.0, 1.0) * (n - 1), y = std::clamp((p.y - box.y) / box.h, 0.0, 1.0) * (n - 1);
++            const int    i = std::min(static_cast<int>(x), n - 2), j = std::min(static_cast<int>(y), n - 2);
++            const auto   d = [&](int a, int b) { return mesh.m_points[b * n + a].displacement; };
++            const double u = x - i, v = y - j;
++            p += (d(i, j) * (1 - u) + d(i + 1, j) * u) * (1 - v) + (d(i, j + 1) * (1 - u) + d(i + 1, j + 1) * u) * v;
++        }
++        return (pose ? pose->place(window, p) : p) * scale;
++    };
++    bend.shrink = pose ? pose->shrink(window) : 1.0f;
++    return bend;
++}
++
++void foldBend(size_t& hash, const PHLWINDOW& window) {
++    const auto monitor = window ? window->m_monitor.lock() : nullptr;
++    const auto bend    = bendOf(window, monitor);
++    if (!bend)
++        return;
++    const CBox box = framedBox(window).translate(-monitor->m_position).scale(monitor->m_scale);
++    for (const auto& [a, b] : {std::pair{0.0, 0.0}, {1.0, 0.0}, {0.0, 1.0}, {1.0, 1.0}, {0.5, 0.5}})
++        Hash::hashCombine(hash, bend->at({box.x + box.w * a, box.y + box.h * b}));
++}
++
++bool framed(const PHLWINDOW& window) {
++    const auto* notes = notesOf(window);
++    return notes && notes->framed;
++}
++
++SBoxExtents frameOf(const PHLWINDOW& window) {
++    const auto* notes = notesOf(window);
++    if (!notes || !notes->framed || Fullscreen::controller()->getFullscreenModes(window).internal == Fullscreen::FSMODE_FULLSCREEN)
++        return {};
++    return notes->filled ? SBoxExtents{{0, TOP}, {0, 0}} : SBoxExtents{{SIDE, TOP}, {SIDE, SIDE}};
++}
++
++float cornerOf(const PHLWINDOW& window) {
++    const auto* notes = notesOf(window);
++    if (notes && notes->filled)
++        return 0;
++    return notes && notes->framed ? CORNER : window->presentation().rounding();
++}
++
++} // namespace Glos
++
++namespace {
++
++// ── The frame ────────────────────────────────────────────────────────────────
++
++// The same light as the glass of our own windows (glos-ui, window.frag).
++constexpr auto FRAME_SHADER = R"GLSL(#version 300 es
++precision highp float;
++in vec2 v_texcoord;
++layout(location = 0) out vec4 fragColor;
++uniform vec2 full;
++uniform float radius, dim, dots, alpha, plain;
++uniform vec2 pointer;
++uniform vec4 tint;
++
++float boxDistance(vec2 p, vec2 size, float r) {
++    vec2 q = abs(p - size * 0.5) - size * 0.5 + r;
++    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
++}
++float inside(vec2 p, vec2 size, float r, float soft) {
++    float d = boxDistance(p, size, r);
++    if (soft <= 0.0) return clamp(0.5 - d * dots, 0.0, 1.0);
++    float t = d / (soft * 0.7071);
++    return 0.5 - 0.5 * sign(t) * sqrt(1.0 - exp(-1.2732 * t * t));
++}
++float inset(vec2 p, vec2 size, float r, vec2 move, float soft, float grow) {
++    return 1.0 - inside(p - move - grow, size - 2.0 * grow, max(r - grow, 0.0), soft);
++}
++float streak(float t, float a, float b, float bright, float faint) {
++    return smoothstep(a, a + 0.004, t) * (1.0 - smoothstep(b, b + 0.004, t)) * mix(bright, faint, clamp((t - a) / (b - a), 0.0, 1.0));
++}
++void main() {
++    vec2 p = v_texcoord * full;
++    float day = 1.0 - dim;
++    vec2 way = vec2(0.92718, 0.37461);
++    float t = dot(p - full * 0.5, way) / (full.x * way.x + full.y * way.y) + 0.5;
++    float shine = streak(t, 0.08, 0.19, mix(0.10, 0.26, day), 0.04) + streak(t, 0.24, 0.30, mix(0.07, 0.20, day), 0.02)
++                + streak(t, 0.68, 0.82, mix(0.08, 0.22, day), 0.03);
++    float glow = 0.4 * max(1.0 - length(p - pointer) / 300.0, 0.0);
++    float dark = (1.0 - inset(p, full, radius, vec2(0.0, 1.5), 1.0, 0.0) * mix(0.60, 0.95, day))
++               * (1.0 - inset(p, full, radius, vec2(0.0), 0.0, 1.0) * mix(0.22, 0.42, day))
++               * (1.0 - inset(p, full, radius, vec2(0.0, -12.0), 18.0, -12.0) * mix(0.30, 0.70, day));
++    if (plain > 0.5) dark = 1.0;
++    float light = 1.0 - dark * (1.0 - glow) * (1.0 - shine);
++    fragColor = (vec4(light) + vec4(tint.rgb * tint.a, tint.a) * (1.0 - light)) * inside(p, full, radius, 0.0) * alpha;
++}
++)GLSL";
++
++struct SFrameShader {
++    SP<CShader> shader;
++    bool                    tried = false;
++    GLint                   full, radius, dim, dots, alpha, plain, pointer, tint;
++} s_frame;
++
++bool frameShader() {
++    if (!s_frame.tried) {
++        s_frame.tried  = true;
++        s_frame.shader = makeShared<CShader>();
++        if (!s_frame.shader->createProgram(Render::GL::g_pHyprOpenGL->m_shaders->TEXVERTSRC, FRAME_SHADER, true))
++            s_frame.shader.reset();
++        else {
++            const auto at = [&](const char* n) { return glGetUniformLocation(s_frame.shader->program(), n); };
++            s_frame.full = at("full"), s_frame.radius = at("radius"), s_frame.dim = at("dim"), s_frame.dots = at("dots");
++            s_frame.alpha = at("alpha"), s_frame.plain = at("plain"), s_frame.pointer = at("pointer"), s_frame.tint = at("tint");
++        }
++    }
++    return static_cast<bool>(s_frame.shader);
++}
++
++void paintFrame(Render::CRenderContext& ctx, CBox box, const Vector2D& units, float radius, float scale, float alpha, const std::array<float, 4>& tint, bool plain,
++                const Vector2D& pointer) {
++    if (!frameShader())
++        return;
++    auto& data = ctx.m_data;
++    data.renderModif.applyToBox(box);
++    auto matrix = g_pHyprRenderer->projectBoxToTarget(ctx, box);
++    matrix.transpose();
++    auto shader = Render::GL::g_pHyprOpenGL->useShader(s_frame.shader);
++    shader->setUniformMatrix3fv(SHADER_PROJ, 1, GL_FALSE, matrix.getMatrix());
++    glUniform2f(s_frame.full, units.x, units.y);
++    glUniform1f(s_frame.radius, radius);
++    glUniform1f(s_frame.dim, s_look.dim ? 1 : 0);
++    glUniform1f(s_frame.dots, scale);
++    glUniform1f(s_frame.alpha, alpha);
++    glUniform1f(s_frame.plain, plain ? 1 : 0);
++    glUniform2f(s_frame.pointer, pointer.x, pointer.y);
++    glUniform4f(s_frame.tint, tint[0], tint[1], tint[2], tint[3]);
++    glBindVertexArray(shader->getUniformLocation(SHADER_SHADER_VAO));
++    data.damage.forEachRect([&](const auto& rect) {
++        Render::GL::g_pHyprOpenGL->scissor(ctx, &rect, data.transformDamage);
++        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
++    });
++    Render::GL::g_pHyprOpenGL->scissor(ctx, nullptr);
++    glBindVertexArray(0);
++}
++
++// The buttons, drawn once for each way they can look. The group is 102 x 26 with glass, 72 x 30 with lights.
++Vector2D capsSize() { return s_look.lights ? Vector2D{72, 30} : Vector2D{102, 26}; }
++
++std::map<std::string, SP<Render::ITexture>> s_caps;
++
++void roundedBox(cairo_t* c, double x, double y, double w, double h, double r) {
++    cairo_new_sub_path(c);
++    cairo_arc(c, x + w - r, y + r, r, -M_PI_2, 0);
++    cairo_arc(c, x + w - r, y + h - r, r, 0, M_PI_2);
++    cairo_arc(c, x + r, y + h - r, r, M_PI_2, M_PI);
++    cairo_arc(c, x + r, y + r, r, M_PI, 3 * M_PI_2);
++    cairo_close_path(c);
++}
++
++SP<Render::ITexture> caps(int hover, bool live, bool filled, float scale) {
++    const auto key = std::format("{}{}{}{}{}|{:.3f}|{:.3f}", hover, live, filled, s_look.lights, s_look.dim, scale, s_look.ink[0] + s_look.idle[0] * 7);
++    if (const auto it = s_caps.find(key); it != s_caps.end())
++        return it->second;
++    if (s_caps.size() > 40)
++        s_caps.clear();
++
++    const auto size    = capsSize();
++    const int  w       = static_cast<int>(std::ceil((size.x + 2 * CAPS_ROOM) * scale)), h = static_cast<int>(std::ceil((size.y + 2 * CAPS_ROOM) * scale));
++    auto*      surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
++    auto*      c       = cairo_create(surface);
++    cairo_scale(c, scale, scale);
++    cairo_translate(c, CAPS_ROOM, CAPS_ROOM);
++    cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
++    cairo_set_line_join(c, CAIRO_LINE_JOIN_ROUND);
++
++    const auto glyph = [&](int button, double cx, double cy) { // 12 x 12 drawings, shown at 10
++        cairo_save(c);
++        cairo_translate(c, cx - 5, cy - 5);
++        cairo_scale(c, 10 / 12.0, 10 / 12.0);
++        if (!s_look.lights) {
++            cairo_set_source_rgb(c, s_look.ink[0], s_look.ink[1], s_look.ink[2]);
++            cairo_set_line_width(c, button == 1 ? 1.8 : 2);
++            if (button == 0)
++                cairo_move_to(c, 1, 9), cairo_line_to(c, 11, 9);
++            else if (button == 2)
++                cairo_move_to(c, 2, 2), cairo_line_to(c, 10, 10), cairo_move_to(c, 10, 2), cairo_line_to(c, 2, 10);
++            else if (filled) {
++                cairo_move_to(c, 3.5, 3), cairo_line_to(c, 3.5, 1.5), cairo_line_to(c, 10.5, 1.5), cairo_line_to(c, 10.5, 8.5), cairo_line_to(c, 9, 8.5);
++                cairo_rectangle(c, 1.5, 3.5, 7, 7);
++            } else
++                roundedBox(c, 1.5, 1.5, 9, 9, 2.5);
++            cairo_stroke(c);
++        } else if (button == 1) {
++            const double m = filled ? 5.5 : 2.6, n = filled ? 1.7 : 7.3, o = filled ? 6.5 : 9.4, q = filled ? 10.3 : 4.7;
++            cairo_set_source_rgb(c, 0x0a / 255.0, 0x56 / 255.0, 0x14 / 255.0);
++            cairo_move_to(c, m, m), cairo_line_to(c, filled ? m : n, filled ? n : m), cairo_line_to(c, filled ? n : m, filled ? m : n), cairo_close_path(c);
++            cairo_move_to(c, o, o), cairo_line_to(c, filled ? o : q, filled ? q : o), cairo_line_to(c, filled ? q : o, filled ? o : q), cairo_close_path(c);
++            cairo_fill(c);
++        } else {
++            cairo_set_line_width(c, 1.9);
++            if (button == 0)
++                cairo_set_source_rgb(c, 0x7a / 255.0, 0x47 / 255.0, 0), cairo_move_to(c, 2, 6), cairo_line_to(c, 10, 6);
++            else
++                cairo_set_source_rgb(c, 0x7d / 255.0, 0x0c / 255.0, 8 / 255.0), cairo_move_to(c, 2.9, 2.9), cairo_line_to(c, 9.1, 9.1), cairo_move_to(c, 9.1, 2.9), cairo_line_to(c, 2.9, 9.1);
++            cairo_stroke(c);
++        }
++        cairo_restore(c);
++    };
++
++    if (s_look.lights) {
++        constexpr double colours[3][3] = {{0xfe, 0xbc, 0x2e}, {0x28, 0xc8, 0x40}, {0xff, 0x5f, 0x57}};
++        for (int i = 0; i < 3; ++i) {
++            const double x = 12 + 24 * i, y = 15;
++            const bool   lit = live || hover >= 0;
++            for (int k = 0; k < 4; ++k) { // a soft shade below
++                cairo_set_source_rgba(c, 0, 20 / 255.0, 60 / 255.0, 0.05);
++                cairo_arc(c, x, y + 1, 7 + k * 0.5, 0, 2 * M_PI), cairo_fill(c);
++            }
++            cairo_arc(c, x, y, 7, 0, 2 * M_PI);
++            if (lit)
++                cairo_set_source_rgb(c, colours[i][0] / 255, colours[i][1] / 255, colours[i][2] / 255);
++            else
++                cairo_set_source_rgba(c, s_look.idle[0], s_look.idle[1], s_look.idle[2], s_look.idle[3]);
++            cairo_fill(c);
++            if (lit) { // the light on top
++                cairo_save(c);
++                cairo_arc(c, x, y, 7, 0, 2 * M_PI), cairo_clip(c);
++                cairo_translate(c, x, y - 5), cairo_scale(c, 9, 5);
++                auto* p = cairo_pattern_create_radial(0, 0, 0, 0, 0, 1);
++                cairo_pattern_add_color_stop_rgba(p, 0, 1, 1, 1, 0.55), cairo_pattern_add_color_stop_rgba(p, 1, 1, 1, 1, 0);
++                cairo_set_source(c, p), cairo_paint(c), cairo_pattern_destroy(p);
++                cairo_restore(c);
++            }
++            cairo_set_source_rgba(c, 0, 0, 0, 0.17), cairo_set_line_width(c, 0.6);
++            cairo_arc(c, x, y, 6.7, 0, 2 * M_PI), cairo_stroke(c);
++            if (hover >= 0)
++                glyph(i, x, y);
++        }
++    } else {
++        for (int k = 5; k >= 0; --k) { // the shade: 0 2px 8px
++            cairo_set_source_rgba(c, 0, 30 / 255.0, 80 / 255.0, 0.035);
++            roundedBox(c, -k * 1.2, 2 - k * 1.2, size.x + k * 2.4, size.y + k * 2.4, 13 + k * 1.2), cairo_fill(c);
++        }
++        cairo_set_operator(c, CAIRO_OPERATOR_CLEAR), roundedBox(c, 0, 0, size.x, size.y, 13), cairo_fill(c);
++        cairo_set_operator(c, CAIRO_OPERATOR_OVER);
++        cairo_set_source_rgba(c, 1, 1, 1, 0.28), roundedBox(c, 0, 0, size.x, size.y, 13), cairo_fill(c);
++        cairo_set_line_width(c, 1), cairo_set_source_rgba(c, 1, 1, 1, 0.35), roundedBox(c, 0.5, 0.5, size.x - 1, size.y - 1, 12.5), cairo_stroke(c);
++        auto* rim = cairo_pattern_create_linear(0, 0, 0, 9);
++        cairo_pattern_add_color_stop_rgba(rim, 0, 1, 1, 1, 0.8), cairo_pattern_add_color_stop_rgba(rim, 1, 1, 1, 1, 0);
++        cairo_set_source(c, rim), roundedBox(c, 0.5, 0.5, size.x - 1, size.y - 1, 12.5), cairo_stroke(c), cairo_pattern_destroy(rim);
++
++        constexpr double colours[3][3] = {{0x8f, 0xdc, 0xff}, {0xa6, 0xee, 0x8c}, {0xff, 0x6a, 0x55}};
++        constexpr double left[3] = {2, 33, 64}, wide[3] = {30, 30, 36};
++        if (hover >= 0 && hover < 3) {
++            const auto* k = colours[hover];
++            for (int i = 14; i >= 1; --i) { // 0 0 16px 3px
++                cairo_set_source_rgba(c, k[0] / 255, k[1] / 255, k[2] / 255, 0.09 * (1 - i / 16.0));
++                roundedBox(c, left[hover] - i, 2 - i, wide[hover] + 2 * i, 22 + 2 * i, 11 + i), cairo_fill(c);
++            }
++            cairo_set_source_rgb(c, k[0] / 255, k[1] / 255, k[2] / 255);
++            roundedBox(c, left[hover], 2, wide[hover], 22, 11), cairo_fill(c);
++            auto* top = cairo_pattern_create_linear(0, 2, 0, 8);
++            cairo_pattern_add_color_stop_rgba(top, 0, 1, 1, 1, 0.9), cairo_pattern_add_color_stop_rgba(top, 1, 1, 1, 1, 0);
++            cairo_set_source(c, top), roundedBox(c, left[hover] + 0.5, 2.5, wide[hover] - 1, 21, 10.5), cairo_stroke(c), cairo_pattern_destroy(top);
++        }
++        for (int i = 0; i < 3; ++i)
++            glyph(i, left[i] + wide[i] / 2, 13);
++    }
++
++    cairo_destroy(c);
++    cairo_surface_flush(surface);
++    auto texture = g_pHyprRenderer->createTexture(surface);
++    cairo_surface_destroy(surface);
++    s_caps[key] = texture;
++    return texture;
++}
++
++// The left and top edge of the button group, from the corner of the frame.
++// The light behind a title, so dark words stay readable where the glass lies over something dark.
++SP<Render::ITexture> titleGlow(double width, double height, float scale) {
++    const double before = 14, after = 34, tall = 13; // how far it fades out: left, right, and up and down
++    const int    w       = static_cast<int>(std::ceil((width + before + after) * scale)), h = static_cast<int>(std::ceil((height + 2 * tall) * scale));
++    auto*        surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
++    auto*        c       = cairo_create(surface);
++    cairo_scale(c, scale, scale);
++    constexpr int STEPS = 24;
++    for (int k = 0; k < STEPS; ++k) {
++        const double in = static_cast<double>(k) / STEPS, x = in * (before + 2), y = in * (tall + 4);
++        const double bw = width + before - x + after - in * (after + 2), bh = height + 2 * (tall - y);
++        cairo_set_source_rgba(c, 1, 1, 1, 0.058 * k / STEPS);
++        roundedBox(c, x, y, bw, bh, std::min(bw, bh) / 2), cairo_fill(c);
++    }
++    cairo_destroy(c);
++    cairo_surface_flush(surface);
++    auto texture = g_pHyprRenderer->createTexture(surface);
++    cairo_surface_destroy(surface);
++    return texture;
++}
++
++Vector2D capsPlace(double width) { return {width - 9 - capsSize().x, (TOP - capsSize().y) / 2}; }
++
++class CFrameElement : public IPassElement {
++  public:
++    CFrameElement(PHLWINDOWREF window, float alpha) : m_window(std::move(window)), m_alpha(alpha) {}
++
++    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override {
++        const auto window = m_window.lock();
++        const auto monitor = ctx.m_data.pMonitor.lock();
++        auto*      notes = window ? notesOf(window) : nullptr;
++        if (!notes || !monitor)
++            return {};
++
++        const float  scale = monitor->m_scale;
++        const CBox   units = framedBox(window).translate(window->presentation().floatingOffset() - monitor->m_position);
++        const CBox   box   = units.copy().scale(scale).round();
++        paintFrame(ctx, box, units.size(), Glos::cornerOf(window), scale, m_alpha, s_look.tint, notes->filled,
++                   notes->pointer.x > -500 ? notes->pointer : Vector2D{units.w * 0.24, 0.0});
++
++        const int room = static_cast<int>((units.w - 14 - 9 - 10 - capsSize().x) * scale);
++        if (room > 20) {
++            if (notes->titleText != window->metadata().title() || notes->titleScale != scale || notes->titleRoom != room || notes->titleInk != s_look.ink) {
++                notes->titleText = window->metadata().title(), notes->titleScale = scale, notes->titleRoom = room, notes->titleInk = s_look.ink;
++                notes->title = notes->titleText.empty() ? nullptr :
++                                                          g_pHyprRenderer->renderText(notes->titleText, CHyprColor(s_look.ink[0], s_look.ink[1], s_look.ink[2], 1.0),
++                                                                                      static_cast<int>(std::round(14 * scale * 0.75)), false, "Inter", room, 600);
++                notes->glow = notes->title && notes->title->ok() && !s_look.dim ? titleGlow(notes->title->m_size.x / scale, 16, scale) : nullptr;
++            }
++            if (notes->title && notes->title->ok()) {
++                const auto size = notes->title->m_size;
++                if (notes->glow && notes->glow->ok())
++                    picture(ctx, notes->glow, {std::round(box.x), std::round(box.y + (TOP * scale - notes->glow->m_size.y) / 2), notes->glow->m_size.x, notes->glow->m_size.y});
++                picture(ctx, notes->title, {std::round(box.x + 14 * scale), std::round(box.y + (TOP * scale - size.y) / 2), size.x, size.y});
++            }
++        }
++
++        const auto focus = Desktop::focusState();
++        const auto place = capsPlace(units.w) - Vector2D{CAPS_ROOM, CAPS_ROOM};
++        if (const auto texture = caps(notes->hover, focus && focus->window() == window, notes->filled, scale); texture && texture->ok())
++            picture(ctx, texture, {std::round(box.x + place.x * scale), std::round(box.y + place.y * scale), texture->m_size.x, texture->m_size.y});
++        return {};
++    }
++
++    bool                needsLiveBlur(Render::CRenderContext&) override { return false; }
++    bool                needsPrecomputeBlur(Render::CRenderContext&) override { return false; }
++    const char*         passName() override { return "GlosFrame"; }
++    ePassElementType    type() override { return EK_CUSTOM; }
++    std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override {
++        const auto window  = m_window.lock();
++        const auto monitor = ctx.m_data.pMonitor.lock();
++        if (!window || !monitor)
++            return std::nullopt;
++        return framedBox(window).translate(window->presentation().floatingOffset() - monitor->m_position).expand(12);
++    }
++
++  private:
++    PHLWINDOWREF m_window;
++    float        m_alpha;
++
++    void picture(Render::CRenderContext& ctx, const SP<Render::ITexture>& texture, const CBox& box) const {
++        g_pHyprRenderer->draw(ctx, CTexPassElement::SRenderData{.tex = texture, .box = box, .a = m_alpha, .damage = ctx.m_data.damage});
++    }
++};
++
++class CFrame : public IHyprWindowDecoration {
++  public:
++    explicit CFrame(PHLWINDOW window) : IHyprWindowDecoration(window), m_window(window) {}
++
++    SDecorationPositioningInfo getPositioningInfo() override {
++        SDecorationPositioningInfo info;
++        info.policy         = DECORATION_POSITION_ABSOLUTE;
++        info.edges          = DECORATION_EDGE_TOP | DECORATION_EDGE_BOTTOM | DECORATION_EDGE_LEFT | DECORATION_EDGE_RIGHT;
++        info.priority       = 9000;
++        info.reserved       = true;
++        info.desiredExtents = Glos::frameOf(m_window.lock());
++        return info;
++    }
++    void onPositioningReply(const SDecorationPositioningReply&) override {}
++    void draw(Render::CRenderContext& ctx, PHLMONITOR, float const& alpha, const Render::SWindowRenderPresentation&) override {
++        if (Glos::frameOf(m_window.lock()).topLeft.y > 0)
++            g_pHyprRenderer->currentPass(ctx).add(makeUnique<CFrameElement>(m_window, alpha));
++    }
++    eDecorationType  getDecorationType() override { return DECORATION_CUSTOM; }
++    void             updateWindow(PHLWINDOW) override {}
++    void             damageEntire() override {
++        if (const auto window = m_window.lock())
++            g_pHyprRenderer->damageBox(framedBox(window).expand(12));
++    }
++    eDecorationLayer getDecorationLayer() override { return DECORATION_LAYER_UNDER; }
++    uint64_t         getDecorationFlags() override { return DECORATION_PART_OF_MAIN_WINDOW | DECORATION_ALLOWS_MOUSE_INPUT; }
++    std::string      getDisplayName() override { return "GlosFrame"; }
++
++  private:
++    PHLWINDOWREF m_window;
++};
++
++// What an app says about its frame: that the desktop draws it, that it draws its own, or nothing at all.
++std::optional<bool> saysFrame(const PHLWINDOW& window) {
++    const auto surface = window->wlSurface() ? window->wlSurface()->resource() : nullptr;
++    for (const auto& [resource, decoration] : PROTO::xdgDecoration->m_decorations) {
++        const auto toplevel = CXDGToplevelResource::fromResource(resource);
++        const auto owner    = toplevel ? toplevel->m_owner.lock() : nullptr;
++        if (owner && surface && owner->m_surface == surface)
++            return decoration->mostRecentlyRequested != 1; // 1: draws its own
++    }
++    // The older way to ask, which Firefox and other GTK 3 apps use.
++    for (const auto& decoration : PROTO::serverDecorationKDE->m_decos)
++        if (surface && decoration->m_surf == surface)
++            return decoration->m_mostRecentlyRequested == 2; // 2: the desktop draws it
++    return std::nullopt;
++}
++
++// An app that asked who draws the frames, and then keeps silent about this window, draws its own: a top row with our buttons in it.
++bool knowsFrames(const PHLWINDOW& window) {
++    const auto surface = window->wlSurface() ? window->wlSurface()->resource() : nullptr;
++    const auto same    = [&](const auto& manager) { return manager && surface && manager->client() == surface->client(); };
++    return std::ranges::any_of(PROTO::serverDecorationKDE->m_managers, same) || std::ranges::any_of(PROTO::xdgDecoration->m_managers, same);
++}
++
++// One that insists on its own frame, as ours do, is left alone.
++bool wantsFrame(const PHLWINDOW& window) {
++    const auto traits = window->backend().traits();
++    if (traits.overrideRedirect || traits.suggestsNoBorder || window->metadata().appID().starts_with("glos-") || window->m_ruleApplicator->m_tagKeeper.isTagged("glos_bare"))
++        return false;
++    if (window->backend().isX11())
++        return true;
++    if (const auto says = saysFrame(window))
++        return *says;
++    const auto* notes = notesOf(window);
++    return notes && notes->own && !notes->shadow && !knowsFrames(window);
++}
++
++void refreshShape(const PHLWINDOW& window, SWindowNotes& notes) {
++    using namespace Desktop::Types;
++    auto& rules = *window->m_ruleApplicator;
++    if (notes.filled)
++        rules.rounding().set(0, PRIORITY_SET_PROP);
++    else if (notes.framed)
++        rules.rounding().set(static_cast<Config::INTEGER>(INNER_CORNER), PRIORITY_SET_PROP);
++    else
++        rules.rounding().unset(PRIORITY_SET_PROP);
++    if (notes.filled)
++        rules.noShadow().set(true, PRIORITY_SET_PROP);
++    else
++        rules.noShadow().unset(PRIORITY_SET_PROP);
++    g_pDecorationPositioner->forceRecalcFor(window);
++    window->presentation().updateDecorations();
++    g_pHyprRenderer->damageWindow(window);
++}
++
++void checkFrame(const PHLWINDOW& window, SWindowNotes& notes) {
++    const bool wants = wantsFrame(window);
++    if (wants == notes.framed)
++        return;
++    notes.framed = wants;
++    if (wants) {
++        auto frame = makeShared<CFrame>(window);
++        notes.deco = frame.get();
++        HyprlandAPI::addWindowDecoration(PHANDLE, window, std::move(frame));
++    } else if (notes.deco) {
++        HyprlandAPI::removeWindowDecoration(PHANDLE, notes.deco);
++        notes.deco = nullptr;
++    }
++    refreshShape(window, notes);
++}
++
++// ── The mouse on frames and edges ────────────────────────────────────────────
++
++enum class eSpot { NONE, EDGE, TITLE };
++struct SHit {
++    PHLWINDOW           window;
++    eSpot               spot = eSpot::NONE;
++    Layout::eRectCorner corner = Layout::CORNER_NONE;
++    int                 button = -1; // 3: on the group, between the buttons
++    Vector2D            inFrame;
++};
++
++bool layerAt(const PHLMONITOR& monitor, const Vector2D& pos) {
++    PHLLS                   found = nullptr;
++    Vector2D                local;
++    Desktop::CViewHitTester tester{*Desktop::viewState()};
++    for (const int layer : {3, 2}) // overlay, top
++    {
++        tester.layerSurfaceAt(pos, &monitor->m_layerSurfaceLayers[layer], &local, &found);
++        if (found)
++            return true;
++    }
++    return static_cast<bool>(tester.layerPopupSurfaceAt(pos, monitor, &local, &found));
++}
++
++SHit hitAt(const Vector2D& pos) {
++    const auto monitor = State::monitorState()->query().vec(pos).run();
++    if (!monitor || g_pSessionLockManager->isSessionLocked())
++        return {};
++    const auto& windows = Desktop::windowState()->windows();
++    for (const auto& window : windows | std::views::reverse) {
++        if (!validMapped(window) || window->isHidden() || !window->m_workspace || !window->m_workspace->visible() || window->backend().traits().overrideRedirect)
++            continue;
++        if (window->hasPopupAt(pos))
++            return {};
++        const CBox box  = framedBox(window);
++        const bool full = Fullscreen::controller()->isFullscreen(window);
++        const auto* notes = notesOf(window);
++        if (!box.copy().expand(full ? 0 : EDGE).containsPoint(pos))
++            continue;
++        // A window that still wobbles can be caught. One drawn somewhere else, as in the open windows view, cannot.
++        const auto* pose = poseOf(window);
++        if (full || !notes || (pose && pose->m_on) || layerAt(monitor, pos))
++            return {};
++
++        SHit       hit{.window = window, .inFrame = pos - box.pos()};
++        const auto hints   = window->backend().geometryHints(Desktop::View::eBackendState::BACKEND_STATE_CURRENT);
++        const bool stiff   = hints.minSize && hints.maxSize && *hints.minSize == *hints.maxSize && hints.minSize->x > 1;
++        const bool outside = !box.containsPoint(pos), rim = !box.copy().expand(-3).containsPoint(pos);
++        if (window->isFloating() && !notes->filled && !stiff && (outside || rim)) {
++            constexpr double REACH = 18; // near a corner both edges move
++            int              corner = 0;
++            if (pos.x < box.x + 3 || (pos.x < box.x + REACH && (pos.y < box.y + 3 || pos.y > box.y + box.h - 3)))
++                corner |= Layout::CORNER_LEFT;
++            else if (pos.x > box.x + box.w - 3 || (pos.x > box.x + box.w - REACH && (pos.y < box.y + 3 || pos.y > box.y + box.h - 3)))
++                corner |= Layout::CORNER_RIGHT;
++            if (pos.y < box.y + 3 || (pos.y < box.y + REACH && corner))
++                corner |= Layout::CORNER_TOP;
++            else if (pos.y > box.y + box.h - 3 || (pos.y > box.y + box.h - REACH && corner))
++                corner |= Layout::CORNER_BOTTOM;
++            hit.spot = eSpot::EDGE, hit.corner = static_cast<Layout::eRectCorner>(corner);
++            return hit;
++        }
++        if (outside)
++            return {};
++        // The same corner for apps with our buttons in their own top row, where those end a little earlier.
++        if (!notes->framed && notes->filled && hit.inFrame.x >= box.w - 9 && hit.inFrame.y < 9 && !window->metadata().appID().starts_with("glos-"))
++            hit.spot = eSpot::TITLE, hit.button = 2;
++        if (notes->framed && hit.inFrame.y < TOP) {
++            hit.spot        = eSpot::TITLE;
++            const auto size = capsSize(), at = hit.inFrame - capsPlace(box.w);
++            // the screen's top right corner closes a window that fills the screen
++            if (at.x >= 0 && (at.x < size.x || notes->filled) && at.y >= (notes->filled ? -20 : -2) && at.y < size.y + 2)
++                hit.button = s_look.lights ? std::clamp(static_cast<int>(at.x / 24), 0, 2) : at.x < 32.5 ? 0 : at.x < 63.5 ? 1 : 2;
++        }
++        return hit;
++    }
++    return {};
++}
++
++const char* cursorFor(Layout::eRectCorner corner) {
++    switch (corner) {
++        case Layout::CORNER_TOP:
++        case Layout::CORNER_BOTTOM: return "ns-resize";
++        case Layout::CORNER_LEFT:
++        case Layout::CORNER_RIGHT: return "ew-resize";
++        case Layout::CORNER_TOPLEFT:
++        case Layout::CORNER_BOTTOMRIGHT: return "nwse-resize";
++        default: return "nesw-resize";
++    }
++}
++
++struct {
++    PHLWINDOWREF        hovered, pressed;
++    int                 button = -1;
++    bool                taken = false, dragging = false, edgeCursor = false;
++    Vector2D            at;
++    PHLWINDOWREF        lastTitle;
++    Clock::time_point   lastPress{};
++} s_mouse;
++
++void ask(const PHLWINDOW& window, const std::string& what) { (void)s_ask->emit({PHLWINDOWREF{window}, what}); }
++
++void damageTitle(const PHLWINDOW& window) {
++    auto box = framedBox(window);
++    box.h    = TOP + 300; // the light around the pointer
++    g_pHyprRenderer->damageBox(box.expand(12));
++}
++
++// The taskbar that hides: told when the pointer touches the bottom of the screen, and when it has left the taskbar's height.
++bool s_low = false;
++
++void lookLow(const Vector2D& pos, double reach) {
++    const auto monitor = State::monitorState()->query().vec(pos).run();
++    if (!monitor)
++        return;
++    const double up  = monitor->m_position.y + monitor->m_size.y - pos.y;
++    const bool   low = s_low ? up < 94 : up <= reach && !g_layoutManager->dragController()->target();
++    if (low != s_low) {
++        s_low = low;
++        (void)s_edge->emit({low});
++    }
++}
++
++// The strip of an app that fills the screen lies above the screen's edge. Told when the pointer touches the top, and when it has left the strip.
++PHLWINDOWREF s_high;
++
++bool lookHigh(const Vector2D& pos, double reach) {
++    const auto monitor = State::monitorState()->query().vec(pos).run();
++    if (!monitor)
++        return false;
++    const double down = pos.y - monitor->m_position.y;
++    if (const auto window = s_high.lock()) {
++        if (const auto* notes = notesOf(window); notes && notes->filled && notes->framed && down < TOP + 26)
++            return false;
++        s_high.reset();
++        (void)s_top->emit({PHLWINDOWREF{window}, false});
++    }
++    if (down > reach || down < 0 || g_layoutManager->dragController()->target())
++        return false;
++    const auto  hit   = hitAt(pos);
++    const auto* notes = hit.window ? notesOf(hit.window) : nullptr;
++    if (!notes || !notes->filled || !notes->framed)
++        return false;
++    s_high = hit.window;
++    (void)s_top->emit({PHLWINDOWREF{hit.window}, true});
++    return true;
++}
++
++void onMove(const Vector2D& pos) {
++    lookLow(pos, 3);
++    lookHigh(pos, 1);
++    if (g_layoutManager->dragController()->target())
++        return;
++    if (s_mouse.taken && s_mouse.button < 0) { // pressed on a title: it becomes a drag once the pointer has moved a little
++        const auto window = s_mouse.pressed.lock();
++        if (window && !s_mouse.dragging && (pos - s_mouse.at).size() >= 5) {
++            s_mouse.dragging = true;
++            g_layoutManager->beginDragTarget(window->layoutTarget(), MBIND_MOVE);
++        }
++        return;
++    }
++    const auto hit    = hitAt(pos);
++    const auto before = s_mouse.hovered.lock();
++    if (before && before != hit.window)
++        if (auto* notes = notesOf(before); notes && notes->framed) {
++            notes->hover = -1, notes->pointer = {-1000, -1000};
++            damageTitle(before);
++        }
++    s_mouse.hovered = hit.window;
++    if (auto* notes = hit.window ? notesOf(hit.window) : nullptr; notes && notes->framed) {
++        if (hit.button != notes->hover) {
++            notes->hover = hit.button;
++            damageTitle(hit.window);
++        }
++        const bool lit = hit.spot == eSpot::TITLE;
++        if (lit || notes->pointer.x > -500) {
++            notes->pointer = lit ? hit.inFrame : Vector2D{-1000, -1000};
++            damageTitle(hit.window);
++        }
++    }
++    auto& cursor = Pointer::Cursor::overrideController;
++    if (hit.spot == eSpot::EDGE) {
++        cursor->setOverride(cursorFor(hit.corner), Pointer::Cursor::CURSOR_OVERRIDE_WINDOW_EDGE);
++        s_mouse.edgeCursor = true;
++    } else if (hit.spot == eSpot::TITLE) {
++        cursor->setOverride("left_ptr", Pointer::Cursor::CURSOR_OVERRIDE_WINDOW_EDGE);
++        s_mouse.edgeCursor = true;
++    } else if (s_mouse.edgeCursor) {
++        cursor->unsetOverride(Pointer::Cursor::CURSOR_OVERRIDE_WINDOW_EDGE);
++        s_mouse.edgeCursor = false;
++    }
++}
++
++void onButton(const IPointer::SButtonEvent& e, Event::SCallbackInfo& info) {
++    const auto pos = g_pInputManager->getMouseCoordsInternal();
++    if (e.state != WL_POINTER_BUTTON_STATE_PRESSED) {
++        if (!s_mouse.taken)
++            return;
++        info.cancelled = true;
++        s_mouse.taken  = false;
++        if (s_mouse.dragging)
++            g_layoutManager->endDragTarget();
++        else if (const auto window = s_mouse.pressed.lock(); window && s_mouse.button >= 0) {
++            const auto hit = hitAt(pos);
++            if (hit.window == window && hit.button == s_mouse.button)
++                ask(window, s_mouse.button == 0 ? "minimise" : s_mouse.button == 1 ? "toggle" : "close");
++        }
++        s_mouse.dragging = false;
++        s_mouse.button   = -1;
++        onMove(pos);
++        return;
++    }
++
++    if (e.button != BTN_LEFT || g_layoutManager->dragController()->target() || Desktop::focusState() == nullptr)
++        return;
++    const auto keyboard = g_pInputManager->getModsFromAllKBs();
++    if (keyboard & (Input::HL_MODIFIER_META | Input::HL_MODIFIER_ALT))
++        return; // Super and the mouse move any window
++    const auto hit = hitAt(pos);
++    if (hit.spot == eSpot::NONE)
++        return;
++    if (g_pSeatManager->m_seatGrab && hit.window->wlSurface() && !g_pSeatManager->m_seatGrab->accepts(hit.window->wlSurface()->resource()))
++        return; // a menu is open: this press closes it
++
++    info.cancelled   = true;
++    s_mouse.taken    = true;
++    s_mouse.dragging = false;
++    s_mouse.pressed  = hit.window;
++    s_mouse.button   = hit.button;
++    s_mouse.at       = pos;
++    if (Desktop::focusState()->window() != hit.window)
++        Desktop::focusState()->fullWindowFocus(hit.window, Desktop::FOCUS_REASON_CLICK);
++    Desktop::windowState()->raise(hit.window);
++
++    if (hit.spot == eSpot::EDGE) {
++        s_mouse.dragging = true;
++        g_layoutManager->beginDragTarget(hit.window->layoutTarget(), MBIND_RESIZE, hit.corner);
++        return;
++    }
++    if (hit.button >= 0)
++        return;
++    const auto now = Clock::now();
++    if (s_mouse.lastTitle == hit.window && now - s_mouse.lastPress < std::chrono::milliseconds(400)) {
++        s_mouse.lastTitle.reset();
++        s_mouse.taken = true, s_mouse.button = 9; // no drag from the second click
++        ask(hit.window, "toggle");
++        return;
++    }
++    s_mouse.lastTitle = hit.window, s_mouse.lastPress = now;
++}
++
++// ── Drags ────────────────────────────────────────────────────────────────────
++
++PHLWINDOWREF s_dragged;
++
++void damageLand();
++
++void onDragMotion() {
++    const auto& controller = g_layoutManager->dragController();
++    const auto  target     = controller->target();
++    const auto  window     = target ? target->window() : nullptr;
++    if (!window)
++        return;
++    const auto pos  = g_pInputManager->getMouseCoordsInternal();
++    const bool move = controller->mode() == MBIND_MOVE;
++    if (s_dragged != window) {
++        s_dragged = window;
++        (void)s_grab->emit({PHLWINDOWREF{window}, move, pos.x, pos.y});
++    }
++    if (move)
++        (void)s_drag->emit({PHLWINDOWREF{window}, pos.x, pos.y});
++    damageLand();
++}
++
++void onDragEnd() {
++    const auto window = s_dragged.lock();
++    s_dragged.reset();
++    if (!window)
++        return;
++    const auto pos = g_pInputManager->getMouseCoordsInternal();
++    (void)s_drop->emit({PHLWINDOWREF{window}, pos.x, pos.y});
++}
++
++// ── Fingers ──────────────────────────────────────────────────────────────────
++// The first finger does on frames what the mouse does. Hyprland moves windows with the mouse only, so while a
++// window moves, also one that an app asked to be moved, the pointer goes along with the finger.
++
++struct {
++    int          id   = -1;
++    bool         ours = false, last = false; // on a frame; the last thing used was a finger
++    bool         tap  = false; // short and in one place so far
++    bool         low  = false; // came from the bottom edge for the taskbar, and does nothing else
++    Vector2D     from;
++    uint32_t     since = 0;
++    PHLMONITORREF monitor;
++} s_finger;
++
++Vector2D fingerAt(const Vector2D& part) {
++    const auto monitor = s_finger.monitor.lock();
++    return monitor ? monitor->m_position + part * monitor->m_size : Vector2D{};
++}
++
++bool fingerButton(bool down, uint32_t time) {
++    Event::SCallbackInfo info;
++    IPointer::SButtonEvent e;
++    e.timeMs = time, e.button = BTN_LEFT, e.state = down ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
++    onButton(e, info);
++    return info.cancelled;
++}
++
++void endFingerDrag() {
++    if (g_layoutManager->dragController()->target())
++        g_layoutManager->endDragTarget();
++}
++
++bool filledAt(const Vector2D& pos) {
++    const auto hit   = hitAt(pos);
++    const auto notes = hit.window ? notesOf(hit.window) : nullptr;
++    return notes && notes->filled;
++}
++
++void onFingerDown(const ITouch::SDownEvent& e, Event::SCallbackInfo& info) {
++    if (s_finger.id >= 0) {
++        info.cancelled = s_finger.ours && g_layoutManager->dragController()->target();
++        return;
++    }
++    if (s_finger.last)
++        endFingerDrag(); // asked for after the finger had gone
++    PHLMONITOR monitor;
++    if (e.device && !e.device->m_boundOutput.empty())
++        monitor = State::monitorState()->query().name(e.device->m_boundOutput).run();
++    if (!monitor)
++        monitor = Desktop::focusState()->monitor();
++    if (!monitor || g_layoutManager->dragController()->target())
++        return;
++    s_finger.id = e.touchID, s_finger.last = true, s_finger.monitor = monitor;
++    if (g_pSessionLockManager->isSessionLocked())
++        return;
++    s_finger.tap = true, s_finger.from = fingerAt(e.pos), s_finger.since = e.timeMs;
++    Pointer::mgr()->warpTo(fingerAt(e.pos));
++    const bool before = s_low;
++    lookLow(fingerAt(e.pos), 14);
++    s_finger.low  = (!before && s_low && filledAt(fingerAt(e.pos))) | lookHigh(fingerAt(e.pos), 14);
++    s_finger.ours = s_finger.low || fingerButton(true, e.timeMs);
++    if (s_finger.ours)
++        info.cancelled = true;
++}
++
++void onFingerMove(const ITouch::SMotionEvent& e, Event::SCallbackInfo& info) {
++    if (e.touchID != s_finger.id)
++        return;
++    if (s_finger.tap && fingerAt(e.pos).distance(s_finger.from) > 10)
++        s_finger.tap = false;
++    if (s_finger.low) {
++        info.cancelled = true;
++        return;
++    }
++    const bool moving = static_cast<bool>(g_layoutManager->dragController()->target());
++    if (!moving && !s_finger.ours)
++        return;
++    const auto pos = fingerAt(e.pos);
++    Pointer::mgr()->warpTo(pos);
++    if (moving)
++        g_layoutManager->moveMouse(pos);
++    else
++        onMove(pos);
++    info.cancelled = s_finger.ours;
++}
++
++void onFingerUp(int id, uint32_t time, bool clicks, Event::SCallbackInfo& info) {
++    if (id != s_finger.id)
++        return;
++    s_finger.id = -1;
++    if (s_finger.low)
++        info.cancelled = true;
++    else if (s_finger.ours) {
++        info.cancelled = true;
++        if (!clicks)
++            s_mouse.pressed.reset();
++        fingerButton(false, time);
++        onMove({-100000, -100000}); // nothing points at the frame any more
++    } else if (clicks && s_finger.tap && time - s_finger.since < 400 && g_pInputManager->m_touchData.touchFocusWindow.lock() && !g_pInputManager->m_touchData.touchFocusLS.lock())
++        IPC::Socket2::sock()->postEvent({.event = "glos", .data = "tap"}); // the keyboard on the screen may be wanted again
++    s_finger.tap = false;
++    s_finger.ours = s_finger.low = false;
++    endFingerDrag();
++}
++
++// ── The landing glass ────────────────────────────────────────────────────────
++
++struct {
++    bool                      on = false;
++    CBox                      box;
++    Vector2D                  from;
++    float                     radius = 22;
++    Clock::time_point         start{};
++    SP<Render::IFramebuffer>  sample;
++    GlassRenderer::SSampleMap map;
++    CBox                      sampled;
++} s_land;
++
++double landProgress() { return ease(std::chrono::duration<double, std::milli>(Clock::now() - s_land.start).count() / 220.0); }
++
++void damageLand() {
++    if (s_land.on)
++        g_pHyprRenderer->damageBox(s_land.box.copy().expand(70));
++}
++
++class CLandElement : public IPassElement {
++  public:
++    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override {
++        const auto monitor = ctx.m_data.pMonitor.lock();
++        const auto source  = ctx.m_data.currentFB;
++        auto&      shaders = g_pGlobalState->shaderManager;
++        shaders.initializeIfNeeded();
++        if (!monitor || !source || !shaders.isInitialized() || !s_land.on)
++            return {};
++
++        const double t = landProgress(), grow = 0.93 + 0.07 * t;
++        const auto   anchor = s_land.box.pos() + s_land.box.size() * s_land.from;
++        const CBox   units{(anchor - (anchor - s_land.box.pos()) * grow) - monitor->m_position, s_land.box.size() * grow};
++        const float  scale = monitor->m_scale;
++        const CBox   box   = units.copy().scale(scale).round();
++        const float  alpha = std::min(1.0, t * 1.4), radius = s_land.radius;
++
++        const std::string           name   = "glos-land";
++        const SResolveContext       look   = {name, false, g_pGlobalState->config, g_pGlobalState->customPresets};
++        const float                 blur   = resolvePresetFloat(look, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
++        const int                   down   = GlassRenderer::blurDownscaleFor(blur);
++        if (GlassRenderer::sampleRegionCovered(box, source, ctx.m_data.damage)) {
++            GlassRenderer::sampleBackground(ctx, s_land.sample, source, box, s_land.map, down);
++            GlassRenderer::blurBackground(ctx, s_land.sample, blur * 12.0f / down, 3, source);
++            s_land.sampled = box;
++        }
++        if (s_land.sample && s_land.sampled == box)
++            GlassRenderer::applyGlassEffect(ctx, s_land.sample, source, box, alpha, {radius * scale, radius * scale, radius * scale, radius * scale}, 2.0f, s_land.map, look);
++        // brighter than a window's glass: it has to be seen under the window you hold
++        auto tint = s_look.tint;
++        for (int i = 0; i < 3; ++i)
++            tint[i] = tint[i] * 0.4f + 0.6f;
++        tint[3] = s_look.dim ? 0.20f : 0.34f;
++        paintFrame(ctx, box, units.size(), radius, scale, alpha, tint, false, {-1000, -1000});
++        if (t < 1.0)
++            damageLand();
++        return {};
++    }
++    bool                needsLiveBlur(Render::CRenderContext& ctx) override { return boundingBox(ctx).has_value(); }
++    bool                needsPrecomputeBlur(Render::CRenderContext&) override { return false; }
++    const char*         passName() override { return "GlosLand"; }
++    ePassElementType    type() override { return EK_CUSTOM; }
++    std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override {
++        const auto monitor = ctx.m_data.pMonitor.lock();
++        if (!monitor || !s_land.on)
++            return std::nullopt;
++        return s_land.box.copy().translate(-monitor->m_position).expand(60);
++    }
++};
++
++// ── What the Lua side can call ───────────────────────────────────────────────
++
++PHLWINDOW windowArg(lua_State* L, int index) {
++    const char* text = lua_tostring(L, index);
++    if (!text)
++        return nullptr;
++    const auto address = std::strtoull(text, nullptr, 16);
++    for (const auto& window : Desktop::windowState()->windows())
++        if (reinterpret_cast<uintptr_t>(window.get()) == address)
++            return window;
++    return nullptr;
++}
++
++template <size_t N>
++void colourField(lua_State* L, const char* name, std::array<float, N>& out) {
++    lua_getfield(L, 1, name);
++    if (lua_istable(L, -1))
++        for (size_t i = 0; i < N; ++i) {
++            lua_rawgeti(L, -1, static_cast<int>(i) + 1);
++            if (lua_isnumber(L, -1))
++                out[i] = static_cast<float>(lua_tonumber(L, -1));
++            lua_pop(L, 1);
++        }
++    lua_pop(L, 1);
++}
++bool flagField(lua_State* L, const char* name, bool fallback) {
++    lua_getfield(L, 1, name);
++    const bool out = lua_isnil(L, -1) ? fallback : lua_toboolean(L, -1);
++    lua_pop(L, 1);
++    return out;
++}
++
++// look{ tint = {r,g,b,a}, ink = {r,g,b}, idle = {r,g,b,a}, dim = false, lights = false }
++int luaLook(lua_State* L) {
++    if (!lua_istable(L, 1))
++        return 0;
++    colourField(L, "tint", s_look.tint);
++    colourField(L, "ink", s_look.ink);
++    colourField(L, "idle", s_look.idle);
++    s_look.dim    = flagField(L, "dim", s_look.dim);
++    s_look.lights = flagField(L, "lights", s_look.lights);
++    for (const auto& n : s_notes)
++        if (const auto window = n.window.lock(); window && n.framed)
++            g_pHyprRenderer->damageWindow(window);
++    return 0;
++}
++
++// frame(address) -> how far the frame reaches: left, top, right, bottom
++int luaFrame(lua_State* L) {
++    const auto window = windowArg(L, 1);
++    const auto e      = window ? Glos::frameOf(window) : SBoxExtents{};
++    for (const double v : {e.topLeft.x, e.topLeft.y, e.bottomRight.x, e.bottomRight.y})
++        lua_pushnumber(L, v);
++    return 4;
++}
++
++// about(address) -> fills the screen, is a small window of another one or cannot change its size
++int luaAbout(lua_State* L) {
++    const auto  window = windowArg(L, 1);
++    const auto* notes  = window ? notesOf(window) : nullptr;
++    bool        loose  = false;
++    if (window) {
++        const auto hints = window->backend().geometryHints(Desktop::View::eBackendState::BACKEND_STATE_CURRENT);
++        loose = window->backend().parent() || (hints.minSize && hints.maxSize && *hints.minSize == *hints.maxSize && hints.minSize->x > 1);
++    }
++    lua_pushboolean(L, notes && notes->filled);
++    lua_pushboolean(L, loose);
++    return 2;
++}
++
++// fill(address, on): square corners, no shadow, and the app is told
++int luaFill(lua_State* L) {
++    const auto window = windowArg(L, 1);
++    auto*      notes  = window ? notesOf(window) : nullptr;
++    const bool on     = lua_toboolean(L, 2);
++    if (!notes || notes->filled == on)
++        return 0;
++    notes->filled = on;
++    tellFilled(window, on || notes->own);
++    refreshShape(window, *notes);
++    return 0;
++}
++
++// place(address, x, y, width, height): the whole window, frame included
++int luaPlace(lua_State* L) {
++    const auto window = windowArg(L, 1);
++    if (!window)
++        return 0;
++    CBox       box{lua_tonumber(L, 2), lua_tonumber(L, 3), lua_tonumber(L, 4), lua_tonumber(L, 5)};
++    const auto e = Glos::frameOf(window);
++    box          = {box.x + e.topLeft.x, box.y + e.topLeft.y, box.w - e.topLeft.x - e.bottomRight.x, box.h - e.topLeft.y - e.bottomRight.y};
++    if (box.w > 20 && box.h > 20)
++        g_layoutManager->setTargetGeom(box, window->layoutTarget());
++    return 0;
++}
++
++// hold(width, height, x, y): the dragged window takes this size, held at x, y
++int luaHold(lua_State* L) {
++    const auto& controller = g_layoutManager->dragController();
++    const auto  target     = controller->target();
++    const auto  window     = target ? target->window() : nullptr;
++    if (!window)
++        return 0;
++    const auto     e = Glos::frameOf(window);
++    const Vector2D size{lua_tonumber(L, 1) - e.topLeft.x - e.bottomRight.x, lua_tonumber(L, 2) - e.topLeft.y - e.bottomRight.y};
++    controller->m_dragHotspot     = Vector2D{lua_tonumber(L, 3), lua_tonumber(L, 4)} - e.topLeft;
++    controller->m_beginDragSizeXY = size;
++    target->setPositionGlobal(CBox{(g_pInputManager->getMouseCoordsInternal() - controller->m_dragHotspot).round(), size});
++    target->warpPositionSize();
++    window->effects().resetWobble();
++    return 0;
++}
++
++// land(x, y, width, height, fromX, fromY, radius) or land()
++int luaLand(lua_State* L) {
++    damageLand();
++    s_land.on = lua_gettop(L) >= 6;
++    if (s_land.on) {
++        s_land.box     = {lua_tonumber(L, 1), lua_tonumber(L, 2), lua_tonumber(L, 3), lua_tonumber(L, 4)};
++        s_land.from    = {lua_tonumber(L, 5), lua_tonumber(L, 6)};
++        s_land.radius  = lua_gettop(L) >= 7 ? static_cast<float>(lua_tonumber(L, 7)) : CORNER;
++        s_land.start   = Clock::now();
++        s_land.sampled = {};
++        damageLand();
++    } else
++        s_land.sample.reset();
++    return 0;
++}
++
++// pose(address, {nine numbers} or nil, milliseconds)
++int luaPose(lua_State* L) {
++    const auto window = windowArg(L, 1);
++    auto*      pose   = window ? poseOf(window, true) : nullptr;
++    if (!pose)
++        return 0;
++    const int             ms = static_cast<int>(lua_tonumber(L, 3));
++    std::optional<SPlane> plane;
++    if (lua_istable(L, 2)) {
++        plane.emplace();
++        for (int i = 0; i < 9; ++i) {
++            lua_rawgeti(L, 2, i + 1);
++            plane->v[i] = lua_tonumber(L, -1);
++            lua_pop(L, 1);
++        }
++    }
++    if (!plane && ms <= 0)
++        pose->stop();
++    else if (plane || pose->m_on)
++        pose->lay(plane, ms);
++    return 0;
++}
++
++// genie(address, x, y, width, in, milliseconds)
++int luaGenie(lua_State* L) {
++    const auto window = windowArg(L, 1);
++    if (auto* pose = window ? poseOf(window, true) : nullptr)
++        pose->pour(lua_tonumber(L, 2), lua_tonumber(L, 3), lua_tonumber(L, 4), lua_toboolean(L, 5), static_cast<int>(lua_tonumber(L, 6)));
++    return 0;
++}
++
++// stack({address, ...}): from the back to the front
++int luaStack(lua_State* L) {
++    if (!lua_istable(L, 1))
++        return 0;
++    for (int i = 1;; ++i) {
++        lua_rawgeti(L, 1, i);
++        if (lua_isnil(L, -1)) {
++            lua_pop(L, 1);
++            break;
++        }
++        const auto window = windowArg(L, -1);
++        lua_pop(L, 1);
++        if (window)
++            Desktop::windowState()->raise(window);
++    }
++    return 0;
++}
++
++// ease{ auto = true, least = 0 }: whether the glass may give way when frames are late, and the level it keeps to anyway.
++int luaEase(lua_State* L) {
++    if (!lua_istable(L, 1))
++        return 0;
++    lua_getfield(L, 1, "least");
++    const int least = lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : 0;
++    lua_pop(L, 1);
++    Glos::Ease::set(flagField(L, "auto", true), least);
++    return 0;
++}
++
++const std::pair<const char*, PLUGIN_LUA_FN> FUNCTIONS[] = {{"look", luaLook}, {"ease", luaEase}, {"frame", luaFrame}, {"about", luaAbout}, {"fill", luaFill}, {"place", luaPlace}, {"hold", luaHold},
++                                                           {"land", luaLand}, {"pose", luaPose},   {"genie", luaGenie}, {"stack", luaStack}};
++
++} // namespace
++
++namespace Glos {
++
++// Apps built for GNOME draw a frame of their own, and keep room around it for a shadow. Hyprland draws that room as part of
++// the window. An app that believes it is maximised leaves the room out, so these are told that they are, and get our frame.
++void checkOwn(const PHLWINDOW& window) {
++    auto* notes = notesOf(window);
++    if (!notes)
++        return;
++    if (!window->backend().isX11() && !window->metadata().appID().starts_with("glos-")) {
++        const auto box    = window->backend().geometry().box;
++        const bool shadow = box.x > 0 || box.y > 0;
++        notes->shadow     = notes->shadow || shadow;
++        const bool own    = notes->shadow || !saysFrame(window);
++        if (own != notes->own || shadow) {
++            notes->own = own;
++            tellFilled(window, own || notes->filled);
++        }
++    }
++    checkFrame(window, *notes);
++}
++
++// Hyprland 0.57 gives no answer when an app asks for a live picture of a window that has just gone. The app then
++// speaks of a picture that Hyprland never heard of, and is thrown out: the whole desktop, when a window closes while
++// it is shown small. So that request is answered here with "failed", as Hyprland does for every other reason.
++struct SPictures {
++    WP<CToplevelExportClient>                                                                 client;
++    decltype(CHyprlandToplevelExportManagerV1::requests.captureToplevelWithWlrToplevelHandle) before;
++};
++static std::vector<SPictures> s_pictures;
++
++static void answerPictures() {
++    std::erase_if(s_pictures, [](const auto& p) { return p.client.expired(); });
++    if (!PROTO::toplevelExport || !PROTO::foreignToplevelWlr)
++        return;
++    for (const auto& client : PROTO::toplevelExport->m_clients) {
++        if (!client || !client->good() || std::ranges::any_of(s_pictures, [&](const auto& p) { return p.client.get() == client.get(); }))
++            continue;
++        auto& ask    = client->m_resource->requests.captureToplevelWithWlrToplevelHandle;
++        auto  before = ask;
++        s_pictures.push_back({client, before});
++        ask = [before, ref = WP<CToplevelExportClient>{client}](CHyprlandToplevelExportManagerV1* manager, uint32_t id, int32_t cursor, wl_resource* handle) {
++            if (PROTO::foreignToplevelWlr->windowFromHandleResource(handle)) {
++                before(manager, id, cursor, handle);
++                return;
++            }
++            // Without a session, a picture says "failed" by itself as soon as it is made.
++            const auto picture = PROTO::toplevelExport->m_frames.emplace_back(
++                makeShared<CToplevelExportFrame>(makeShared<CHyprlandToplevelExportFrameV1>(manager->client(), manager->version(), id), WP<Screenshare::CScreenshareSession>{}, false));
++            picture->m_client = ref;
++            picture->m_self   = picture;
++        };
++    }
++}
++
++void onOpen(const PHLWINDOW& window) {
++    if (notesOf(window))
++        return;
++    auto& notes  = s_notes.emplace_back();
++    notes.window = window;
++    // Hyprland hears a window's own buttons, but minimising is lost there and maximising is not what we want.
++    notes.asks = window->backend().m_events.stateRequest.listen([ref = PHLWINDOWREF{window}](const auto& request) {
++        const auto target = ref.lock();
++        if (!target)
++            return;
++        if (request.minimized)
++            ask(target, *request.minimized ? "minimise" : "back");
++        const auto* toplevel  = toplevelOf(target);
++        const auto  maximised = toplevel ? toplevel->m_state.requestsMaximize : request.maximized;
++        // This one always believes that it is maximised, so its button or a double click only ever asks to go back.
++        // It was told so last time too, and may ask for it as it opens. That is not what the person chose.
++        if (const auto* notes = notesOf(target); notes && notes->own) {
++            if (maximised && !*maximised)
++                ask(target, "toggle");
++        } else if (maximised)
++            ask(target, *maximised ? "maximise" : "restore");
++    });
++    // An app that draws its own title asks to be moved. Hyprland listens only while a mouse button is held.
++    std::erase_if(s_moves, [](const auto& m) { return m.window.expired(); });
++    if (auto* toplevel = toplevelOf(window); toplevel && toplevel->m_resource && !std::ranges::any_of(s_moves, [&](const auto& m) { return m.window.get() == toplevel; })) {
++        s_moves.push_back({toplevel->m_self, toplevel->m_resource->requests.move});
++        if (toplevel->m_resource->version() >= 5) { // Hyprland says that it cannot minimise, and GNOME apps then grey out that button
++            std::array<uint32_t, 3> can{XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE, XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN, XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE};
++            wl_array                list{.size = sizeof(can), .alloc = 0, .data = can.data()};
++            toplevel->m_resource->sendWmCapabilities(&list);
++        }
++        toplevel->m_resource->setMove([ref = PHLWINDOWREF{window}, before = s_moves.back().before](CXdgToplevel* t, wl_resource* seat, uint32_t serial) {
++            const auto target = ref.lock();
++            if (s_finger.id < 0) {
++                if (before)
++                    before(t, seat, serial);
++            } else if (validMapped(target) && !s_finger.ours && !g_layoutManager->dragController()->target() && !Fullscreen::controller()->isFullscreen(target))
++                g_layoutManager->beginDragTarget(target->layoutTarget(), MBIND_MOVE);
++        });
++    }
++    tellFilled(window, false);
++    notes.shape = window->backend().m_events.geometryChanged.listen([ref = PHLWINDOWREF{window}](const CBox&) { checkOwn(ref.lock()); });
++    checkOwn(window);
++}
++
++void onClose(const PHLWINDOW& window) {
++    answerPictures(); // before the first request that can come too late
++    if (auto* pose = poseOf(window))
++        pose->stop();
++    std::erase_if(s_notes, [&](const auto& n) { return !n.window || n.window == window; });
++}
++
++void init(HANDLE handle) {
++    using enum Kind::eType;
++    const auto add = [](const char* name, std::vector<Kind::eType> types) {
++        auto event = makeShared<Kind>(name, std::move(types));
++        (void)Event::bus()->addPluginEvent(event);
++        return event;
++    };
++    s_grab  = add("glos.grab", {TYPE_WINDOW, TYPE_BOOL, TYPE_DOUBLE, TYPE_DOUBLE});
++    s_drag  = add("glos.drag", {TYPE_WINDOW, TYPE_DOUBLE, TYPE_DOUBLE});
++    s_drop  = add("glos.drop", {TYPE_WINDOW, TYPE_DOUBLE, TYPE_DOUBLE});
++    s_ask   = add("glos.ask", {TYPE_WINDOW, TYPE_STRING});
++    s_posed = add("glos.posed", {TYPE_WINDOW, TYPE_STRING});
++    s_edge  = add("glos.edge", {TYPE_BOOL});
++    s_top   = add("glos.top", {TYPE_WINDOW, TYPE_BOOL});
++    for (const auto& [name, fn] : FUNCTIONS)
++        HyprlandAPI::addLuaFunction(handle, "glos", name, fn);
++
++    Ease::init();
++    auto& events = Event::bus()->m_events;
++    // Every time the settings are read, Hyprland starts a new listener for them, and it only knows the messages announced since.
++    s_listeners.push_back(events.config.reloaded.listen([] {
++        for (const auto& event : {s_grab, s_drag, s_drop, s_ask, s_posed, s_edge, s_top})
++            Event::bus()->m_events.pluginEventAdded.emit(event);
++    }));
++    // When the screen is turned while it is locked, Hyprland does not say so to the lock screen, which then keeps its old shape.
++    s_listeners.push_back(events.monitor.layoutChanged.listen([] {
++        for (const auto& surface : PROTO::sessionLock->m_lockSurfaces)
++            if (surface && surface->good() && !surface->inert() && surface->monitor())
++                surface->sendConfigure();
++    }));
++    s_listeners.push_back(events.input.mouse.move.listen([](const Vector2D& pos, Event::SCallbackInfo&) { onMove(pos); }));
++    s_listeners.push_back(events.input.mouse.button.listen([](const IPointer::SButtonEvent& e, Event::SCallbackInfo& info) {
++        s_finger.last = false;
++        onButton(e, info);
++    }));
++    s_listeners.push_back(events.input.touch.down.listen([](const ITouch::SDownEvent& e, Event::SCallbackInfo& info) { onFingerDown(e, info); }));
++    s_listeners.push_back(events.input.touch.motion.listen([](const ITouch::SMotionEvent& e, Event::SCallbackInfo& info) { onFingerMove(e, info); }));
++    s_listeners.push_back(events.input.touch.up.listen([](const ITouch::SUpEvent& e, Event::SCallbackInfo& info) { onFingerUp(e.touchID, e.timeMs, true, info); }));
++    s_listeners.push_back(events.input.touch.cancel.listen([](const ITouch::SCancelEvent& e, Event::SCallbackInfo& info) { onFingerUp(e.touchID, e.timeMs, false, info); }));
++    s_listeners.push_back(g_layoutManager->dragController()->m_events.motion.listen([] { onDragMotion(); }));
++    s_listeners.push_back(g_layoutManager->dragController()->m_events.ended.listen([] { onDragEnd(); }));
++    s_listeners.push_back(events.tick.listen([] {
++        bool moving = false;
++        for (const auto& window : std::vector<PHLWINDOW>{Desktop::windowState()->windows()}) {
++            if (!window)
++                continue;
++            if (auto* pose = poseOf(window))
++                moving = pose->tick() || moving;
++            if (wobbleOf(window)) // the glass samples a margin around the bent window
++                g_pHyprRenderer->damageBox(window->effects().transformedExtents(framedBox(window)).expand(80));
++        }
++        if (moving && Animation::mgr())
++            Animation::mgr()->requestTick();
++    }));
++    s_listeners.push_back(events.render.stage.listen([](const Event::SRenderStageEvent& event) {
++        if (event.stage != RENDER_PRE_WINDOW || !s_land.on || !event.context)
++            return;
++        auto& ctx = event.context->get();
++        if (ctx.m_data.projectionType == Render::RPT_MONITOR && !ctx.m_renderingSnapshot && ctx.m_data.currentWindow == s_dragged && !s_dragged.expired())
++            g_pHyprRenderer->currentPass(ctx).add(makeUnique<CLandElement>());
++    }));
++    // An app may say who draws its frame only after its window is up.
++    s_listeners.push_back(events.window.updateRules.listen([](PHLWINDOW window) {
++        checkOwn(window);
++    }));
++    s_listeners.push_back(events.window.fullscreen.listen([](PHLWINDOW window) {
++        if (auto* notes = notesOf(window); notes && notes->framed)
++            refreshShape(window, *notes);
++    }));
++}
++
++void exit(HANDLE handle) {
++    Ease::exit();
++    for (const auto& pictures : s_pictures)
++        if (const auto client = pictures.client.lock(); client && client->good())
++            client->m_resource->requests.captureToplevelWithWlrToplevelHandle = pictures.before;
++    s_pictures.clear();
++    for (const auto& move : s_moves)
++        if (const auto toplevel = move.window.lock(); toplevel && toplevel->m_resource)
++            toplevel->m_resource->requests.move = move.before;
++    s_moves.clear();
++    s_listeners.clear();
++    s_notes.clear();
++    s_caps.clear();
++    s_frame = {};
++    s_land.sample.reset();
++    for (const auto* event : {"glos.grab", "glos.drag", "glos.drop", "glos.ask", "glos.posed", "glos.edge"})
++        (void)Event::bus()->removePluginEvent(event);
++    for (const auto& [name, fn] : FUNCTIONS)
++        HyprlandAPI::removeLuaFunction(handle, "glos", name);
++}
++
++} // namespace Glos
+diff --git a/src/Glos.hpp b/src/Glos.hpp
+new file mode 100644
+index 0000000..c0a3d8c
+--- /dev/null
++++ b/src/Glos.hpp
+@@ -0,0 +1,53 @@
++#pragma once
++
++// GlOS: what the desktop needs from its windows beyond their glass.
++//   bends    where each point of a window is drawn: the wobble, the genie effect, the open windows view.
++//            The window's glass and its frosted panels follow the same bend.
++//   frames   a slim glass frame with a title and buttons for apps that do not draw their own.
++//   edges    resizing by the edge of any window, and news about windows being dragged.
++//   landing  the pane of glass that shows where a dragged window will land.
++// The rules themselves (what snaps where) are in the desktop's Lua file, which calls hl.plugin.glos.
++
++#include <hyprland/src/desktop/DesktopTypes.hpp>
++#include <hyprland/src/helpers/DeformableMesh.hpp>
++#include <hyprland/src/helpers/math/Math.hpp>
++#include <hyprland/src/plugins/PluginAPI.hpp>
++
++#include <functional>
++#include <optional>
++#include <vector>
++
++namespace Render {
++    class CRenderContext;
++}
++
++namespace Glos {
++
++struct SBend {
++    std::function<Vector2D(const Vector2D&)> at; // monitor pixels at rest -> monitor pixels drawn
++    float                                    shrink = 1.0f;
++
++    // The box 'box' covers once bent.
++    [[nodiscard]] CBox reach(const CBox& box) const;
++    // The same, in steps, so that a sample taken for it keeps its size from frame to frame.
++    [[nodiscard]] CBox sampleBox(const CBox& box) const;
++    // Triangles over 'box', placed inside 'out' (0..1), with the box's own 0..1 as texture position.
++    [[nodiscard]] std::vector<SMeshRenderVertex> triangles(const CBox& box, const CBox& out) const;
++};
++
++[[nodiscard]] std::optional<SBend> bendOf(const PHLWINDOW& window, const PHLMONITOR& monitor);
++[[nodiscard]] bool                 bent(const PHLWINDOW& window);
++void                               foldBend(size_t& hash, const PHLWINDOW& window);
++
++// How far the glass frame reaches beyond the app's own picture. Zero for a window without one.
++[[nodiscard]] SBoxExtents frameOf(const PHLWINDOW& window);
++[[nodiscard]] bool        framed(const PHLWINDOW& window);
++// The corner radius of the glass, in units.
++[[nodiscard]] float       cornerOf(const PHLWINDOW& window);
++
++void init(HANDLE handle);
++void exit(HANDLE handle);
++void onOpen(const PHLWINDOW& window);
++void onClose(const PHLWINDOW& window);
++
++} // namespace Glos
+diff --git a/src/PluginConfig.cpp b/src/PluginConfig.cpp
+index 9979a56..c0b7685 100644
+--- a/src/PluginConfig.cpp
++++ b/src/PluginConfig.cpp
+@@ -11,6 +11,8 @@
+ #include <hyprland/src/config/values/ConfigValues.hpp>
+ #include <hyprland/src/helpers/Color.hpp>
+ #include <hyprland/src/plugins/PluginAPI.hpp>
++#include <hyprland/src/render/Renderer.hpp>
++#include <hyprland/src/state/MonitorState.hpp>
+ 
+ extern "C" {
+ #include <lauxlib.h>
+@@ -122,6 +124,8 @@ void registerConfig(HANDLE handle) {
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::EDGE_THICKNESS, Config::FLOAT{GlobalDefaults::EDGE_THICKNESS});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::EDGE_THICKNESS_PX, Config::FLOAT{GlobalDefaults::EDGE_THICKNESS_PX});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::EDGE_HEIGHT, Config::FLOAT{GlobalDefaults::EDGE_HEIGHT});
++    addConfigValue<Config::Values::Float>(handle, ConfigKeys::BEND_IN, Config::FLOAT{GlobalDefaults::BEND_IN});
++    addConfigValue<Config::Values::Float>(handle, ConfigKeys::BEND_UP, Config::FLOAT{GlobalDefaults::BEND_UP});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::FRESNEL_REFLECTION, Config::FLOAT{GlobalDefaults::FRESNEL_REFLECTION});
+     addConfigValue<Config::Values::Int>(handle, ConfigKeys::TINT_COLOR, Config::INTEGER{GlobalDefaults::TINT_COLOR});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::LENS_DISTORTION, Config::FLOAT{GlobalDefaults::LENS_DISTORTION});
+@@ -171,6 +175,8 @@ void registerConfig(HANDLE handle) {
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_EDGE_THICKNESS, Config::FLOAT{SENTINEL_FLOAT});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_EDGE_THICKNESS_PX, Config::FLOAT{SENTINEL_FLOAT});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_EDGE_HEIGHT, Config::FLOAT{SENTINEL_FLOAT});
++    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_BEND_IN, Config::FLOAT{SENTINEL_FLOAT});
++    addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_BEND_UP, Config::FLOAT{SENTINEL_FLOAT});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_FRESNEL_REFLECTION, Config::FLOAT{SENTINEL_FLOAT});
+     addConfigValue<Config::Values::Int>(handle, ConfigKeys::DARK_TINT_COLOR, Config::INTEGER{SENTINEL_INT});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::DARK_LENS_DISTORTION, Config::FLOAT{SENTINEL_FLOAT});
+@@ -220,6 +226,8 @@ void registerConfig(HANDLE handle) {
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_EDGE_THICKNESS, Config::FLOAT{SENTINEL_FLOAT});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_EDGE_THICKNESS_PX, Config::FLOAT{SENTINEL_FLOAT});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_EDGE_HEIGHT, Config::FLOAT{SENTINEL_FLOAT});
++    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_BEND_IN, Config::FLOAT{SENTINEL_FLOAT});
++    addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_BEND_UP, Config::FLOAT{SENTINEL_FLOAT});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_FRESNEL_REFLECTION, Config::FLOAT{SENTINEL_FLOAT});
+     addConfigValue<Config::Values::Int>(handle, ConfigKeys::LIGHT_TINT_COLOR, Config::INTEGER{SENTINEL_INT});
+     addConfigValue<Config::Values::Float>(handle, ConfigKeys::LIGHT_LENS_DISTORTION, Config::FLOAT{SENTINEL_FLOAT});
+@@ -287,7 +295,7 @@ static void initOverridablePointers(HANDLE handle, SOverridableConfig& layer,
+                                     const char* specularAngle,
+                                     const char* glassOpacity, const char* edgeThickness,
+                                     const char* edgeThicknessPx,
+-                                    const char* edgeHeight, const char* fresnelReflection,
++                                    const char* edgeHeight, const char* bendIn, const char* bendUp, const char* fresnelReflection,
+                                     const char* tintColor, const char* lensDistortion,
+                                     const char* brightness, const char* contrast,
+                                     const char* saturation, const char* vibrancy,
+@@ -317,6 +325,8 @@ static void initOverridablePointers(HANDLE handle, SOverridableConfig& layer,
+     layer.edgeThickness       = getStaticPtr<Config::FLOAT>(handle, edgeThickness);
+     layer.edgeThicknessPx     = getStaticPtr<Config::FLOAT>(handle, edgeThicknessPx);
+     layer.edgeHeight          = getStaticPtr<Config::FLOAT>(handle, edgeHeight);
++    layer.bendIn          = getStaticPtr<Config::FLOAT>(handle, bendIn);
++    layer.bendUp          = getStaticPtr<Config::FLOAT>(handle, bendUp);
+     layer.fresnelReflection   = getStaticPtr<Config::FLOAT>(handle, fresnelReflection);
+     layer.tintColor           = getStaticPtr<Config::INTEGER>(handle, tintColor);
+     layer.lensDistortion      = getStaticPtr<Config::FLOAT>(handle, lensDistortion);
+@@ -399,7 +409,7 @@ void initConfigPointers(HANDLE handle, SPluginConfig& config) {
+         ConfigKeys::SPECULAR_ANGLE,
+         ConfigKeys::GLASS_OPACITY, ConfigKeys::EDGE_THICKNESS,
+         ConfigKeys::EDGE_THICKNESS_PX,
+-        ConfigKeys::EDGE_HEIGHT, ConfigKeys::FRESNEL_REFLECTION,
++        ConfigKeys::EDGE_HEIGHT, ConfigKeys::BEND_IN, ConfigKeys::BEND_UP, ConfigKeys::FRESNEL_REFLECTION,
+         ConfigKeys::TINT_COLOR, ConfigKeys::LENS_DISTORTION,
+         ConfigKeys::BRIGHTNESS, ConfigKeys::CONTRAST,
+         ConfigKeys::SATURATION, ConfigKeys::VIBRANCY,
+@@ -425,7 +435,7 @@ void initConfigPointers(HANDLE handle, SPluginConfig& config) {
+         ConfigKeys::DARK_SPECULAR_ANGLE,
+         ConfigKeys::DARK_GLASS_OPACITY, ConfigKeys::DARK_EDGE_THICKNESS,
+         ConfigKeys::DARK_EDGE_THICKNESS_PX,
+-        ConfigKeys::DARK_EDGE_HEIGHT, ConfigKeys::DARK_FRESNEL_REFLECTION,
++        ConfigKeys::DARK_EDGE_HEIGHT, ConfigKeys::DARK_BEND_IN, ConfigKeys::DARK_BEND_UP, ConfigKeys::DARK_FRESNEL_REFLECTION,
+         ConfigKeys::DARK_TINT_COLOR, ConfigKeys::DARK_LENS_DISTORTION,
+         ConfigKeys::DARK_BRIGHTNESS, ConfigKeys::DARK_CONTRAST,
+         ConfigKeys::DARK_SATURATION, ConfigKeys::DARK_VIBRANCY,
+@@ -451,7 +461,7 @@ void initConfigPointers(HANDLE handle, SPluginConfig& config) {
+         ConfigKeys::LIGHT_SPECULAR_ANGLE,
+         ConfigKeys::LIGHT_GLASS_OPACITY, ConfigKeys::LIGHT_EDGE_THICKNESS,
+         ConfigKeys::LIGHT_EDGE_THICKNESS_PX,
+-        ConfigKeys::LIGHT_EDGE_HEIGHT, ConfigKeys::LIGHT_FRESNEL_REFLECTION,
++        ConfigKeys::LIGHT_EDGE_HEIGHT, ConfigKeys::LIGHT_BEND_IN, ConfigKeys::LIGHT_BEND_UP, ConfigKeys::LIGHT_FRESNEL_REFLECTION,
+         ConfigKeys::LIGHT_TINT_COLOR, ConfigKeys::LIGHT_LENS_DISTORTION,
+         ConfigKeys::LIGHT_BRIGHTNESS, ConfigKeys::LIGHT_CONTRAST,
+         ConfigKeys::LIGHT_SATURATION, ConfigKeys::LIGHT_VIBRANCY,
+@@ -488,6 +498,8 @@ static float* presetFloatField(SPresetValues& values, std::string_view key) {
+     if (key == "edge_thickness")       return &values.edgeThickness;
+     if (key == "edge_thickness_px")    return &values.edgeThicknessPx;
+     if (key == "edge_height")          return &values.edgeHeight;
++    if (key == "bend_in")          return &values.bendIn;
++    if (key == "bend_up")          return &values.bendUp;
+     if (key == "fresnel_reflection")   return &values.fresnelReflection;
+     if (key == "lens_distortion")      return &values.lensDistortion;
+     if (key == "brightness")           return &values.brightness;
+@@ -546,6 +558,8 @@ static void mergePresetValues(SPresetValues& target, const SPresetValues& overri
+     mergeFloat(target.edgeThickness, overrides.edgeThickness);
+     mergeFloat(target.edgeThicknessPx, overrides.edgeThicknessPx);
+     mergeFloat(target.edgeHeight, overrides.edgeHeight);
++    mergeFloat(target.bendIn, overrides.bendIn);
++    mergeFloat(target.bendUp, overrides.bendUp);
+     mergeFloat(target.fresnelReflection, overrides.fresnelReflection);
+     mergeInt(target.tintColor, overrides.tintColor);
+     mergeFloat(target.lensDistortion, overrides.lensDistortion);
+@@ -585,6 +599,7 @@ static void mergePresetValues(SPresetValues& target, const SPresetValues& overri
+ 
+ // Set by every hyprglass.* call, cleared before each reload.
+ static bool s_hyprglassCalledThisReload = false;
++static bool s_reloading = false; // GlOS: between preReload and reloaded
+ 
+ // A reload that fails its syntax check emits config.reloaded without resetting the config values
+ // or running any hyprglass.* call: committing the empty pending lists would wipe what the last good
+@@ -599,6 +614,7 @@ static void clearPendingPresets() {
+ }
+ 
+ void commitPendingPresets() {
++    s_reloading = false;
+     if (!g_pGlobalState) return;
+ 
+     // customPresets always holds the built-ins once committed; empty means nothing to keep yet
+@@ -623,6 +639,20 @@ void commitPendingPresets() {
+     s_pendingPresets.clear();
+ }
+ 
++// GlOS: a preset set while the desktop runs (hyprctl eval) replaces the old one at once.
++static void applyPresetNow(const std::string& name) {
++    auto pending = s_pendingPresets.extract(name);
++    if (pending.empty() || !g_pGlobalState)
++        return;
++    g_pGlobalState->customPresets[name] = std::move(pending.mapped());
++    for (const auto& monitor : State::monitorState()->monitors()) {
++        if (!monitor)
++            continue;
++        g_pGlobalState->bumpSceneGeneration(monitor);
++        g_pHyprRenderer->damageMonitor(monitor);
++    }
++}
++
+ // ── Lua config handler ──────────────────────────────────────────────────────
+ // hyprglass.config({...}) forwards to a single hl.config({ plugin = { hyprglass = ... } }).
+ // Keys are validated first so unknown options are reported with the user's file and line instead of '[C]'.
+@@ -860,6 +890,8 @@ static int handleLuaPreset(lua_State* L) {
+         }
+         lua_pop(L, 1);
+     }
++    if (!s_reloading)
++        applyPresetNow(baseName);
+     return 0;
+ }
+ 
+@@ -1070,6 +1102,7 @@ void beginConfigReload() {
+     clearPendingPresets();
+     clearPendingLayers();
+     s_hyprglassCalledThisReload = false;
++    s_reloading = true;
+ }
+ 
+ // A hg.layer() line removed from the config must stop applying on the next reload.
+diff --git a/src/PluginConfig.hpp b/src/PluginConfig.hpp
+index 48c85eb..cb6952e 100644
+--- a/src/PluginConfig.hpp
++++ b/src/PluginConfig.hpp
+@@ -113,6 +113,8 @@ inline constexpr auto GLASS_OPACITY        = "plugin:hyprglass:glass_opacity";
+ inline constexpr auto EDGE_THICKNESS       = "plugin:hyprglass:edge_thickness";
+ inline constexpr auto EDGE_THICKNESS_PX    = "plugin:hyprglass:edge_thickness_px";
+ inline constexpr auto EDGE_HEIGHT          = "plugin:hyprglass:edge_height";
++inline constexpr auto BEND_IN          = "plugin:hyprglass:bend_in";
++inline constexpr auto BEND_UP          = "plugin:hyprglass:bend_up";
+ inline constexpr auto FRESNEL_REFLECTION   = "plugin:hyprglass:fresnel_reflection";
+ inline constexpr auto TINT_COLOR           = "plugin:hyprglass:tint_color";
+ inline constexpr auto LENS_DISTORTION      = "plugin:hyprglass:lens_distortion";
+@@ -199,6 +201,8 @@ inline constexpr auto DARK_GLASS_OPACITY        = "plugin:hyprglass:dark:glass_o
+ inline constexpr auto DARK_EDGE_THICKNESS       = "plugin:hyprglass:dark:edge_thickness";
+ inline constexpr auto DARK_EDGE_THICKNESS_PX    = "plugin:hyprglass:dark:edge_thickness_px";
+ inline constexpr auto DARK_EDGE_HEIGHT          = "plugin:hyprglass:dark:edge_height";
++inline constexpr auto DARK_BEND_IN          = "plugin:hyprglass:dark:bend_in";
++inline constexpr auto DARK_BEND_UP          = "plugin:hyprglass:dark:bend_up";
+ inline constexpr auto DARK_FRESNEL_REFLECTION   = "plugin:hyprglass:dark:fresnel_reflection";
+ inline constexpr auto DARK_TINT_COLOR           = "plugin:hyprglass:dark:tint_color";
+ inline constexpr auto DARK_LENS_DISTORTION      = "plugin:hyprglass:dark:lens_distortion";
+@@ -248,6 +252,8 @@ inline constexpr auto LIGHT_GLASS_OPACITY        = "plugin:hyprglass:light:glass
+ inline constexpr auto LIGHT_EDGE_THICKNESS       = "plugin:hyprglass:light:edge_thickness";
+ inline constexpr auto LIGHT_EDGE_THICKNESS_PX    = "plugin:hyprglass:light:edge_thickness_px";
+ inline constexpr auto LIGHT_EDGE_HEIGHT          = "plugin:hyprglass:light:edge_height";
++inline constexpr auto LIGHT_BEND_IN          = "plugin:hyprglass:light:bend_in";
++inline constexpr auto LIGHT_BEND_UP          = "plugin:hyprglass:light:bend_up";
+ inline constexpr auto LIGHT_FRESNEL_REFLECTION   = "plugin:hyprglass:light:fresnel_reflection";
+ inline constexpr auto LIGHT_TINT_COLOR           = "plugin:hyprglass:light:tint_color";
+ inline constexpr auto LIGHT_LENS_DISTORTION      = "plugin:hyprglass:light:lens_distortion";
+@@ -313,6 +319,8 @@ struct SOverridableConfig {
+     Config::FLOAT* const*   edgeThickness       = nullptr;
+     Config::FLOAT* const*   edgeThicknessPx     = nullptr;
+     Config::FLOAT* const*   edgeHeight          = nullptr;
++    Config::FLOAT* const*   bendIn          = nullptr;
++    Config::FLOAT* const*   bendUp          = nullptr;
+     Config::FLOAT* const*   fresnelReflection   = nullptr;
+     Config::INTEGER* const* tintColor           = nullptr;
+     Config::FLOAT* const*   lensDistortion      = nullptr;
+@@ -364,6 +372,8 @@ struct SPresetValues {
+     float   edgeThickness      = static_cast<float>(SENTINEL_FLOAT);
+     float   edgeThicknessPx    = static_cast<float>(SENTINEL_FLOAT);
+     float   edgeHeight         = static_cast<float>(SENTINEL_FLOAT);
++    float   bendIn         = static_cast<float>(SENTINEL_FLOAT);
++    float   bendUp         = static_cast<float>(SENTINEL_FLOAT);
+     float   fresnelReflection  = static_cast<float>(SENTINEL_FLOAT);
+     int64_t tintColor          = SENTINEL_INT;
+     float   lensDistortion     = static_cast<float>(SENTINEL_FLOAT);
+diff --git a/src/ShaderManager.cpp b/src/ShaderManager.cpp
+index 3723843..72ada20 100644
+--- a/src/ShaderManager.cpp
++++ b/src/ShaderManager.cpp
+@@ -88,6 +88,9 @@ bool CShaderManager::compileGlassProgram(SGlassProgram& glass, GlassFeatureMask
+     glassUniforms.glassBoxSizePx      = glGetUniformLocation(program, "glassBoxSizePx");
+     glassUniforms.glassUVScale        = glGetUniformLocation(program, "glassUVScale");
+     glassUniforms.glassUVOffset       = glGetUniformLocation(program, "glassUVOffset");
++    glassUniforms.bentSample            = glGetUniformLocation(program, "bentSample");
++    glassUniforms.bentShrink            = glGetUniformLocation(program, "bentShrink");
++    glassUniforms.bendPx                = glGetUniformLocation(program, "bendPx");
+     glassUniforms.lensHeightPx          = glGetUniformLocation(program, "lensHeightPx");
+     glassUniforms.lensReflection        = glGetUniformLocation(program, "lensReflection");
+     glassUniforms.lensReflectionReachPx = glGetUniformLocation(program, "lensReflectionReachPx");
+diff --git a/src/ShaderManager.hpp b/src/ShaderManager.hpp
+index d54d168..d620892 100644
+--- a/src/ShaderManager.hpp
++++ b/src/ShaderManager.hpp
+@@ -73,6 +73,9 @@ struct SGlassUniforms {
+ 
+     // GLASS_FEATURE_LENS_EDGE variant only; -1 (uploads ignored) in every other program.
+     GLint lensHeightPx = -1;
++    GLint bendPx = -1;
++    GLint bentSample = -1;
++    GLint bentShrink = -1;
+     GLint lensReflection = -1;
+     GLint lensReflectionReachPx = -1;
+ 
+diff --git a/src/Shaders.hpp b/src/Shaders.hpp
+index 2e4bc39..b36e769 100644
+--- a/src/Shaders.hpp
++++ b/src/Shaders.hpp
+@@ -38,6 +38,9 @@ uniform vec2 texUVOffset;      // box UV -> sample texture UV: the texture holds
+ uniform vec2 texUVScale;
+ 
+ uniform float refractionStrength;
++uniform vec4 bentSample;       // GlOS: a bent window: the box its sample was taken over, framebuffer px (zero width = not bent)
++uniform float bentShrink;      // GlOS: how much smaller it is drawn
++uniform vec2 bendPx;           // GlOS: how far the rim bends, framebuffer px: a window: x = inwards. A bar: x and y = outwards (0 = off)
+ uniform float noiseStrength;
+ uniform float chromaticAberration;
+ uniform float fresnelStrength;
+@@ -174,7 +177,9 @@ vec2 toTexUV(vec2 wuv) {
+ }
+ 
+ vec4 sampleBlurred(vec2 wuv) {
+-    vec2 tuv = toTexUV(toSampleBoxUV(wuv));
++    vec2 tuv = bentSample.z > 0.0
++        ? toTexUV(((wuv - v_texcoord) * fullSize * bentShrink + gl_FragCoord.xy - bentSample.xy) / bentSample.zw)
++        : toTexUV(toSampleBoxUV(wuv));
+ #ifdef HYPRGLASS_FEATURE_FROST
+     tuv = clamp(tuv, 0.001, 0.999);
+     return mix(texture(tex, tuv), texture(frostTex, tuv), frostAmount);
+@@ -534,6 +539,27 @@ void main() {
+     vec2 offsetB = baseOffset * (1.0 + chromaSpread);
+ #endif
+ 
++    // ========================================
++    // GLOS BEND: replaces the refraction above. The rim of a window shows what lies
++    // further in. The rim of a bar squeezes in the little that lies right beside it.
++    // Never further than the rim is wide, or the picture there would double.
++    // ========================================
++    if (bendPx.x + bendPx.y > 0.0) {
++        float bend;
++        vec2  pull;
++        if (bendPx.y > 0.0) { // a floating bar
++            bend = pow(clamp(1.0 + cornerSdf * invBezelWidthPx, 0.0, 1.0), 1.7);
++            vec2 outward = sdfOutwardNormal(uv);
++            pull = outward * bendPx;
++        } else {              // a window: towards its centre
++            bend = 1.0 - smoothstep(0.0, 1.0, -bevelSdf * invBezelWidthPx);
++            pull = (0.5 - glassUV) * 2.0 * bendPx.x;
++        }
++        offsetR = pull * bend * invFullSize;
++        offsetG = offsetR * (1.0 - 0.07 * chromaticAberration);
++        offsetB = offsetR * (1.0 - 0.14 * chromaticAberration);
++    }
++
+     // ========================================
+     // CENTER DOME LENS (subtle magnification in the flat interior)
+     // Fades near edges so it doesn't interfere with edge refraction.
+@@ -588,7 +614,7 @@ void main() {
+     float blurredLum = dot(color, vec3(0.2126, 0.7152, 0.0722));
+ 
+     // Frosted desaturation
+-    color = mix(vec3(blurredLum), color, saturation);
++    color = min(mix(vec3(blurredLum), color, saturation), 1.0); // GlOS: clipped before the contrast, as in the drawing
+ 
+     // Tight smoothstep range maps the blur-compressed luminance (~0.3-0.7)
+     // to the full [0,1] adaptive range, creating visible per-region differentiation
+diff --git a/src/SurfaceContrast.hpp b/src/SurfaceContrast.hpp
+index 1d4ba69..70d8266 100644
+--- a/src/SurfaceContrast.hpp
++++ b/src/SurfaceContrast.hpp
+@@ -24,7 +24,7 @@ inline constexpr float RISE_SECONDS = 0.12f;
+ inline constexpr float FALL_SECONDS = 0.6f;
+ 
+ // Within this of its target the alpha snaps there, so the ease ends and frames stop.
+-inline constexpr float SETTLE_EPSILON = 0.002f;
++inline constexpr float SETTLE_EPSILON = 0.01f; // GlOS: was 0.002, a second of frames for a change nobody sees
+ 
+ // adaptive_mode = "local": a soft low-resolution map of the backdrop, about MAP_CELL_PX logical px per cell.
+ inline constexpr int    MAP_MAX_AXIS      = 32;
+diff --git a/src/WindowGeometry.hpp b/src/WindowGeometry.hpp
+index d0d3927..bd58e1c 100644
+--- a/src/WindowGeometry.hpp
++++ b/src/WindowGeometry.hpp
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include "Glos.hpp"
++
+ #include <hyprland/src/desktop/view/window/Window.hpp>
+ #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+ #include <hyprland/src/render/OpenGL.hpp>
+@@ -21,6 +23,7 @@ namespace WindowGeometry {
+         : Vector2D();
+ 
+     auto box = window->getWindowMainSurfaceBox();
++    box.addExtents(Glos::frameOf(window)); // GlOS: the glass lies under the frame too
+     box.translate(workspaceOffset);
+     box.translate(-monitor->m_position + window->presentation().floatingOffset());
+     box.scale(monitor->m_scale);
+@@ -39,6 +42,7 @@ namespace WindowGeometry {
+ 
+     const auto workspace = window->m_workspace;
+     auto box = window->getWindowMainSurfaceBox();
++    box.addExtents(Glos::frameOf(window));
+ 
+     // A slide translates content under a still window with no geometry change
+     // of its own; only relevant while the workspace is actually animating.
+diff --git a/src/main.cpp b/src/main.cpp
+index 0e2019d..1aaded7 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -2,6 +2,7 @@
+ #include "Diagnostics.hpp"
+ #include "GeometryEvents.hpp"
+ #include "GlassDecoration.hpp"
++#include "Glos.hpp"
+ #include "GlassLayerCompositeElement.hpp"
+ #include "GlassLayerPassElement.hpp"
+ #include "GlassLayerSurface.hpp"
+@@ -28,6 +29,7 @@
+ #include <hyprland/src/state/WorkspaceState.hpp>
+ #include <hyprland/src/desktop/view/Popup.hpp>
+ #include <hyprland/src/desktop/view/WLSurface.hpp>
++#include <hyprland/src/protocols/LayerShell.hpp>
+ #include <hyprland/src/helpers/time/Time.hpp>
+ #include <hyprland/src/managers/SessionLockManager.hpp>
+ #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
+@@ -73,6 +75,7 @@ static void onMonitorGone(PHLMONITOR monitor) {
+     // instead of keeping dead entries around indefinitely.
+     g_pGlobalState->sharedTempFramebuffers.erase(monitor->m_id);
+     g_pGlobalState->backgroundSnapshots.erase(monitor->m_id);
++    g_pGlobalState->sceneParts.erase(monitor->m_id);
+ }
+ 
+ // A transform, scale or mode change on a live monitor leaves boxes that read as unchanged
+@@ -114,9 +117,11 @@ static void onNewWindow(PHLWINDOW window) {
+     g_pGlobalState->decorations.emplace_back(decoration);
+     decoration->m_self = decoration;
+     HyprlandAPI::addWindowDecoration(PHANDLE, window, std::move(decoration));
++    Glos::onOpen(window);
+ }
+ 
+ static void onCloseWindow(PHLWINDOW window) {
++    Glos::onClose(window);
+     std::erase_if(g_pGlobalState->decorations, [&window](const auto& decoration) {
+         auto* deco = decoration.get();
+         return !deco || deco->getOwner() == window;
+@@ -455,6 +460,40 @@ static void releaseContourFields(bool everything) {
+     }
+ }
+ 
++// A gadget that is being resized: Hyprland gives it the new place at once, but its picture
++// comes a frame later. Until then the glass and the picture keep the size the picture has,
++// and the right edge stays where it is when the gadget hangs on that side.
++static void holdGadget(PHLLS layerSurface) {
++    if (!layerSurface->m_namespace.starts_with("glos-gadget-"))
++        return;
++
++    const auto shell    = layerSurface->m_layerSurface.lock();
++    const auto surface  = layerSurface->wlSurface();
++    const auto resource = surface ? surface->resource() : nullptr;
++    if (!shell || !resource)
++        return;
++
++    const Vector2D have = resource->m_current.size;
++    if (have.x < 1.0 || have.y < 1.0)
++        return;
++
++    const bool onRight = (shell->m_current.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT) && !(shell->m_current.anchor & ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
++    const CBox given   = layerSurface->m_geometry;
++    // The size in this box is already that of the picture, its place is not. So the edge comes from the margin.
++    const auto monitor = layerSurface->m_monitor.lock();
++    const double x     = onRight && monitor ? monitor->m_position.x + monitor->m_size.x - shell->m_current.margin.right - have.x : given.x;
++    const CBox want{x, given.y, have.x, have.y};
++    const CBox now{layerSurface->position(Desktop::View::IGeometric::GEOMETRIC_CURRENT), layerSurface->size(Desktop::View::IGeometric::GEOMETRIC_CURRENT)};
++    if (now == want)
++        return;
++
++    layerSurface->positionAnimation()->setValueAndWarp(want.pos());
++    layerSurface->sizeAnimation()->setValueAndWarp(want.size());
++    // where it was has to be drawn again as well
++    g_pHyprRenderer->damageBox(now.copy().expand(4));
++    g_pHyprRenderer->damageBox(want.copy().expand(4));
++}
++
+ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext& ctx, PHLLS layerSurface,
+                            PHLMONITOR monitor, const Time::steady_tp& now, bool popups, bool lockscreen, bool workspaceScene) {
+     const auto& config = g_pGlobalState->config;
+@@ -550,6 +589,8 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, Render::CRenderContext
+             return;
+         }
+ 
++        holdGadget(layerSurface);
++
+         // Requested here, while the pass is built: a pre-surface element that
+         // simplify() discards still keeps the snapshot alive.
+         const bool xray = state->resolveXray();
+@@ -710,7 +751,8 @@ static void hkRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
+     // or one with its own render modifier already set) must not create or
+     // touch any of our per-surface state either. The hook gets no ctx, but the
+     // renderer's context is the only one, snapshots included.
+-    if (RenderGuards::shouldSkipGlass(g_pHyprRenderer->context())) {
++    // GlOS: nor a picture of one window, as in a taskbar's previews: only black lies behind it there.
++    if (RenderGuards::shouldSkipGlass(g_pHyprRenderer->context()) || g_pHyprRenderer->context().m_data.projectionType != Render::RPT_MONITOR) {
+         callOriginalRenderPassAdd(pass, std::move(el));
+         return;
+     }
+@@ -774,6 +816,16 @@ static void hkRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
+ 
+     const float alpha = std::clamp(data.alpha * data.fadeAlpha, 0.0f, 1.0f);
+ 
++    // GlOS: inside a bent window's own picture there is nothing to sample. The panel's glass goes
++    // under that picture instead, bent the same way, and the panel itself is drawn as it is.
++    if (auto* const windowPass = g_pGlobalState->dedupe.windowPass; windowPass && windowPass != pass) {
++        CGlassSubsurfacePassElement::SData bentData{it->second, itemLogicalBox, *pixelBox, data.pMonitor, alpha};
++        bentData.bentRegion = std::move(region);
++        callOriginalRenderPassAdd(windowPass, makeUnique<CGlassSubsurfacePassElement>(std::move(bentData)));
++        callOriginalRenderPassAdd(pass, std::move(el));
++        return;
++    }
++
+     // Pre-surface: sample+blur background, redirect currentFB → temp FBO.
+     CGlassSubsurfacePassElement::SData preData{it->second, itemLogicalBox, *pixelBox, data.pMonitor, alpha};
+     callOriginalRenderPassAdd(pass, makeUnique<CGlassSubsurfacePassElement>(preData));
+@@ -986,21 +1038,16 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+                 auto& fingerprint       = g_pGlobalState->renderFingerprints[monitor->m_id];
+                 fingerprint.runningHash = 0;
+                 foldFadeouts(monitor, fingerprint.runningHash);
++                // GlOS: a window that fades out may lie behind any glass.
++                auto& parts = g_pGlobalState->sceneParts[monitor->m_id];
++                parts.clear();
++                if (fingerprint.runningHash)
++                    parts.push_back({&parts, fingerprint.runningHash, {}, true});
++                for (const auto& [_, state] : g_pGlobalState->layerSurfaces)
++                    if (state)
++                        state->noteFrame(monitor);
+             }
+         }));
+-    g_pGlobalState->listeners.push_back(Event::bus()->m_events.render.stage.listen(
+-        [](Event::SRenderStageEvent event) {
+-            if (event.stage != RENDER_LAST_MOMENT)
+-                return;
+-            const auto monitor = event.monitor;
+-            if (!monitor)
+-                return;
+-            auto& fingerprint = g_pGlobalState->renderFingerprints[monitor->m_id];
+-            if (fingerprint.runningHash == fingerprint.lastHash)
+-                return;
+-            g_pGlobalState->bumpSceneGeneration(monitor);
+-            fingerprint.lastHash = fingerprint.runningHash;
+-        }));
+     g_pGlobalState->listeners.push_back(Event::bus()->m_events.window.moveToWorkspace.listen(
+         [=](PHLWINDOW w, PHLWORKSPACE) { bumpWindowMonitor(w); }));
+     g_pGlobalState->listeners.push_back(Event::bus()->m_events.workspace.active.listen(
+@@ -1030,6 +1077,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+     }));
+ 
+ 
++    Glos::init(PHANDLE);
+     registerConfig(PHANDLE);
+     initConfigPointers(PHANDLE, g_pGlobalState->config);
+     Diagnostics::registerHyprCtlCommand(PHANDLE);
+@@ -1116,6 +1164,7 @@ APICALL EXPORT void PLUGIN_EXIT() {
+     // anything else runs, since the helper library itself is never unloaded.
+     ItemHints::exit();
+ 
++    Glos::exit(PHANDLE);
+     g_pGlobalState->listeners.clear();
+     BackgroundDamageObserver::setEnabled(false);
+     Diagnostics::unregisterHyprCtlCommand(PHANDLE);

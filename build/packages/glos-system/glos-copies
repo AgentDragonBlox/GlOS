@@ -1,0 +1,287 @@
+#!/bin/bash
+# Earlier versions of GlOS: a copy of the system before every change, kept with its kernels so the start-up menu can start it.
+#   setup           once, on a new computer
+#   take KIND       before a change (the package manager calls this)
+#   after           after a change: new kernels into the menu
+#   boot | proven   the computer starts; the desktop is up
+#   back N          the system becomes copy N, and what it was becomes a copy. Restart afterwards.
+# People's own files are in @home and are never touched.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C.UTF-8
+umask 022
+MOST=6 # copies
+AWAY="Before going back"
+fail() { echo "$1" >&2; exit "${2:-1}"; }
+
+running() { findmnt -no FSROOT /; }               # /@, or /@snapshots/N/snapshot
+ready() { [[ $(findmnt -no FSROOT /.snapshots 2>/dev/null) == /@snapshots ]] && mountpoint -q /boot; }
+numbers() { find /.snapshots -mindepth 2 -maxdepth 2 -name snapshot -printf '%h\n' | sed 's,.*/,,' | grep -x '[0-9]*' | sort -n; }
+info() { sed -n "s,.*<$2>\(.*\)</$2>.*,\1,p" "/.snapshots/$1/info.xml" 2>/dev/null | head -1; }
+day() { date -d "$(info "$1" date) UTC" "$2"; }
+clean() { tr -cd 'A-Za-z0-9 ,._+@-' <<<"$1" | cut -c1-60; }
+free() { df --output=avail -B1M /boot | tail -1; }
+sum() { sha256sum "$1" | cut -c1-16; }
+disk() { findmnt -no SOURCE / | sed 's/\[.*//'; }
+
+# ---- Kernels, in /boot/glos. Each is stored once, under its sum, however many copies use it.
+used() { cat /.snapshots/*/snapshot/var/lib/glos/boot 2>/dev/null | cut -d' ' -f2,3 | tr ' ' '\n' | sort -u || true; } # none yet is fine
+tidy() {
+	local name keep
+	keep=$(used)
+	for name in $(find /boot/glos -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | grep -xE '[0-9a-f]{16}'); do
+		grep -qx "$name" <<<"$keep" || rm -f "/boot/glos/${name:?}"
+	done
+}
+store() { # file: puts it on the shelf and says its name there
+	local name; name=$(sum "$1") || return 1
+	if [[ ! -f /boot/glos/$name ]]; then
+		while (($(free) < $(stat -c %s "$1") / 1048576 + 60)); do drop_oldest || { echo "There is no room left on the start-up partition" >&2; return 1; }; done
+		cp "$1" /boot/glos/half.new && sync -f /boot/glos/half.new && mv /boot/glos/half.new "/boot/glos/$name" || return 1
+	fi
+	echo "$name"
+}
+shelve() { # the kernels in use now, one a line: name, kernel, its first files
+	local kernel base a b
+	mkdir -p /boot/glos
+	for kernel in /boot/vmlinuz-*; do
+		base=${kernel#/boot/vmlinuz-}
+		[[ -f $kernel && -f /boot/initramfs-$base.img ]] || continue
+		a=$(store "$kernel") || return 1
+		b=$(store "/boot/initramfs-$base.img") || return 1
+		echo "$base $a $b"
+	done
+}
+
+# ---- Copies, in /.snapshots.
+drop() {
+	local n=$1
+	[[ $n =~ ^[0-9]+$ && $(running) != "/@snapshots/$n/snapshot" ]] || return 1
+	btrfs -q subvolume delete -R "/.snapshots/${n:?}/snapshot" || return 1
+	rm -f "/.snapshots/${n:?}/info.xml"
+	rmdir "/.snapshots/${n:?}"
+}
+drop_oldest() { # never the one in use, and never the newest
+	local n
+	for n in $(numbers | head -n -1); do if drop "$n"; then tidy; return 0; fi; done
+	return 1
+}
+prune() { while (($(numbers | wc -l) > MOST)); do drop_oldest || break; done; tidy; }
+
+take() {
+	local kind=$1 pid=$PPID mark names why n copy
+	ready && [[ ! -e /run/glos/building ]] || return 0
+	[[ $(running) == /@ ]] || fail "You are trying an earlier version of GlOS. Keep it or restart first (Settings, Updates)."
+	mark="$pid $(cut -d' ' -f22 "/proc/$pid/stat")" # several reasons in one go are still one change
+	[[ $(cat /run/glos/change 2>/dev/null) != "$mark" ]] || return 0
+	names=$(tr '\0' '\n' <"/proc/$pid/cmdline" | tail -n +2 | grep -v '^-' | sed 's,.*/,,; s,-[^-]*-[^-]*-[^-]*\.pkg\.tar.*,,' | head -3 | paste -sd, | sed 's/,/, /g' || true)
+	case $kind in
+	update) why="Before an update" ;;
+	install) why="Before installing $(clean "${names:-something}")" ;;
+	remove) why="Before removing $(clean "${names:-something}")" ;;
+	*) fail "What kind of change is it?" ;;
+	esac
+	n=$(snapper --no-dbus -c root create --read-write --print-number --description "$why")
+	[[ $n =~ ^[0-9]+$ ]] || fail "The copy could not be made"
+	copy=/.snapshots/$n/snapshot
+	mkdir -p "$copy/var/lib/glos"
+	# The change under way is not part of the copy.
+	rm -f "/.snapshots/${n:?}/snapshot/var/lib/pacman/db.lck" "/.snapshots/${n:?}/snapshot/var/lib/glos/starting" "/.snapshots/${n:?}/snapshot/var/lib/glos/show"
+	# An update has just moved the lists of packages on to its own day. The copy is still from the day before.
+	if [[ -d /run/glos/days-before ]]; then
+		cp -a /run/glos/days-before/{mirrorlist,glos-mirrorlist} "$copy/etc/pacman.d/"
+		rm -rf "/.snapshots/${n:?}/snapshot/var/lib/pacman/sync"
+		cp -a /run/glos/days-before/sync "$copy/var/lib/pacman/sync"
+	fi
+	if ! shelve >"$copy/var/lib/glos/boot" || [[ ! -s $copy/var/lib/glos/boot ]]; then
+		drop "$n" || true
+		fail "The copy could not be finished"
+	fi
+	echo "$mark" >/run/glos/change
+	prune; menu; list
+}
+
+# The people, their passwords, and the networks and devices they know stay as they are now, whichever version starts.
+people() { # from the newest GlOS, to an earlier one
+	local from=$1 to=$2 file own all name
+	own=$(awk -F: '$3 >= 1000 && $3 < 60000 && $1 ~ /^[a-z_][a-z0-9_-]*$/ { print $1 }' "$from/etc/passwd" 2>/dev/null | paste -sd'|')
+	[[ -n $own ]] || return 0
+	for name in ${own//|/ }; do grep -qE "^$name:([^:]*:){7}" "$from/etc/shadow" || return 0; done # whole, or not at all. A password can be empty
+	all=$(awk -F: '$3 >= 1000 && $3 < 60000 && $1 ~ /^[a-z_][a-z0-9_-]*$/ { print $1 }' "$from/etc/passwd" "$to/etc/passwd" | sort -u | paste -sd'|')
+	for file in passwd group shadow gshadow subuid subgid; do
+		[[ -f $from/etc/$file && -f $to/etc/$file ]] || continue
+		cp -a "$to/etc/$file" "$to/etc/$file.glos"
+		{ grep -vE "^($all):" "$to/etc/$file"; grep -E "^($own):" "$from/etc/$file"; } >"$to/etc/$file.glos" || true
+		mv "$to/etc/$file.glos" "$to/etc/$file"
+		# Who belongs to the groups that both have, such as the one that may change the computer.
+		[[ $file == *group || $file == gshadow ]] || continue
+		cp -a "$to/etc/$file" "$to/etc/$file.glos"
+		awk -F: -v OFS=: 'NR == FNR { who[$1] = $4; next } $1 in who { $4 = who[$1] } 1' "$from/etc/$file" "$to/etc/$file" >"$to/etc/$file.glos"
+		mv "$to/etc/$file.glos" "$to/etc/$file"
+	done
+	for file in etc/NetworkManager/system-connections var/lib/bluetooth; do
+		[[ ! -d $from/$file ]] || { mkdir -p "$to/$file"; cp -a "$from/$file/." "$to/$file/"; }
+	done
+}
+whole_disk() { # at /run/glos/disk, until this ends
+	mkdir -p /run/glos/disk
+	mountpoint -q /run/glos/disk || mount -o subvolid=5 "$(disk)" /run/glos/disk
+	trap 'umount /run/glos/disk && rmdir /run/glos/disk' EXIT
+}
+
+back() {
+	local n=$1 top m base a b file
+	ready || fail "This computer keeps no copies"
+	[[ $n =~ ^[0-9]+$ && -s /.snapshots/$n/snapshot/var/lib/glos/boot ]] || fail "That copy is gone"
+	[[ ! -e /run/glos/restart ]] || fail "Restart first"
+	[[ ! -e /var/lib/pacman/db.lck ]] || fail "Something is being installed. Wait until it is done."
+	while read -r base a b; do [[ -f /boot/glos/$a && -f /boot/glos/$b ]] || fail "That copy is not complete"; done <"/.snapshots/$n/snapshot/var/lib/glos/boot"
+	top=/run/glos/disk
+	whole_disk
+	[[ ! -d $top/@new ]] || btrfs -q subvolume delete -R /run/glos/disk/@new
+	btrfs -q subvolume snapshot "$top/@snapshots/$n/snapshot" "$top/@new"
+	people "" "$top/@new" # from the one in use
+	# The day somebody goes back from is not offered to them again with a message. The next one is.
+	m=$(awk '$1 == "number" { print $2 }' /var/lib/glos/day 2>/dev/null || true)
+	if [[ -n $m ]] && ! grep -qx "number $m" "$top/@new/var/lib/glos/day" 2>/dev/null; then echo "$m" >"$top/@new/var/lib/glos/left"; fi
+	# The kernels on /boot always belong to @: nothing can be changed while a copy is being tried.
+	mkdir -p "$top/@/var/lib/glos"
+	shelve >"$top/@/var/lib/glos/boot"
+	while read -r base a b; do
+		cp "/boot/glos/$a" "/boot/vmlinuz-$base.new"
+		cp "/boot/glos/$b" "/boot/initramfs-$base.img.new"
+	done <"$top/@new/var/lib/glos/boot"
+	sync -f /boot
+	m=$(($(numbers | tail -1) + 1))
+	mkdir "$top/@snapshots/$m"
+	printf '<?xml version="1.0"?>\n<snapshot>\n  <type>single</type>\n  <num>%s</num>\n  <date>%s</date>\n  <description>%s</description>\n</snapshot>\n' \
+		"$m" "$(date -u '+%F %T')" "$AWAY" >"$top/@snapshots/$m/info.xml"
+	# The two change places in one step, so there is a GlOS to start whatever happens.
+	mv --exchange --no-target-directory "$top/@new" "$top/@"
+	mv "$top/@new" "$top/@snapshots/$m/snapshot"
+	for file in $(cd /boot && ls -d vmlinuz-* initramfs-*.img | grep -v '\.new$'); do
+		[[ -f /boot/$file.new ]] || rm -f "/boot/${file:?}" # a kernel that version did not have
+	done
+	for file in /boot/*.new; do mv "$file" "${file%.new}"; done
+	rm -f /run/glos/disk/@/var/lib/glos/starting
+	touch /run/glos/disk/@/var/lib/glos/show
+	sync
+	touch /run/glos/restart
+	prune; menu; list
+}
+
+# ---- The start-up menu. It shows itself after a change and after a start that failed. On other days it stays hidden,
+# and pressing a key as the computer starts brings it up.
+menu() {
+	local conf root n base a b more why show=no early=() late=()
+	[[ $(running) == /@ && ! -e /var/lib/glos/show && ! -e /run/glos/restart ]] || show=yes
+	compgen -G '/boot/EFI/*/limine.conf' >/dev/null || return 0
+	root="root=UUID=$(findmnt -no UUID /) rw"
+	more=$(cat /usr/share/glos/cmdline /etc/kernel/cmdline 2>/dev/null | grep -v '^#' | tr '\n' ' ' || true)
+	mkdir -p /boot/glos
+	cmp -s /usr/share/glos/start-menu.png /boot/glos/menu.png || cp /usr/share/glos/start-menu.png /boot/glos/menu.png
+	{
+		cat /usr/share/glos/start-menu.conf
+		if [[ $show == yes ]]; then echo 'timeout: 15'; else printf 'timeout: 1\nquiet: yes\n'; fi
+		for base in linux linux-lts; do
+			[[ -f /boot/vmlinuz-$base && -f /boot/initramfs-$base.img ]] || continue
+			printf '\n/%s\n' "$([[ $base == linux ]] && echo GlOS || echo 'GlOS with the spare kernel')"
+			[[ $base == linux ]] || echo '    comment: For when GlOS does not start after an update.'
+			printf '    protocol: linux\n    path: boot():/vmlinuz-%s\n    module_path: boot():/initramfs-%s.img\n    cmdline: %s rootflags=subvol=@ %s\n' "$base" "$base" "$root" "$more"
+		done
+		if ready && [[ -n $(numbers) ]]; then
+			printf '\n/Earlier versions\n    comment: Your own files stay as they are.\n'
+			# What somebody went back from comes last: it is often the one that did not work.
+			for n in $(numbers | tac); do [[ $(info "$n" description) == "$AWAY" ]] && late+=($n) || early+=($n); done
+			for n in "${early[@]}" "${late[@]}"; do
+				read -r base a b <"/.snapshots/$n/snapshot/var/lib/glos/boot" 2>/dev/null || continue
+				[[ -f /boot/glos/$a && -f /boot/glos/$b ]] || continue
+				why=$(clean "$(info "$n" description)")
+				[[ $why != "$AWAY" ]] || why="You went back from this one"
+				printf '\n//%s\n    comment: %s\n    protocol: linux\n    path: boot():/glos/%s\n    module_path: boot():/glos/%s\n    cmdline: %s rootflags=subvol=@snapshots/%s/snapshot %s\n' \
+					"$(day "$n" '+%A %-d %B, %H:%M')$([[ $why != You* ]] || echo ' (put aside)')" "$why" "$a" "$b" "$root" "$n" "$more"
+			done
+		fi
+	} >/run/glos/menu
+	# It stands in both places when there is no Windows to choose.
+	for conf in /boot/EFI/{GlOS,BOOT}/limine.conf; do
+		[[ -f $conf ]] && ! cmp -s /run/glos/menu "$conf" || continue
+		cp /run/glos/menu "$conf.new"
+		sync -f "$conf.new"
+		mv "$conf.new" "$conf"
+	done
+}
+# For Settings: which copies there are, and which one is in use.
+list() {
+	local n first=1 now
+	now=$(running); now=${now#/@snapshots/}; now=${now%/snapshot}; [[ $now =~ ^[0-9]+$ ]] || now=0
+	{
+		printf '{"now":%s,"restart":%s,"copies":[' "$now" "$([[ -e /run/glos/restart ]] && echo true || echo false)"
+		for n in $(numbers | tac); do
+			[[ -s /.snapshots/$n/snapshot/var/lib/glos/boot ]] || continue
+			((first)) || printf ,
+			first=0
+			printf '{"n":%s,"at":%s,"why":"%s"}' "$n" "$(day "$n" +%s)" "$(clean "$(info "$n" description)")"
+		done
+		echo ']}'
+	} >/run/glos/copies.new
+	mv /run/glos/copies.new /run/glos/copies.json
+}
+apart() { # name, folder: a place of its own on the disk, from the next start on, so going back leaves it alone
+	[[ ! -d /run/glos/disk/$1 ]] || return 0
+	mkdir -p "$2"
+	btrfs -q subvolume create "/run/glos/disk/$1"
+	cp -a --reflink=auto "$2/." "/run/glos/disk/$1/"
+	grep -q "[[:space:]]$2[[:space:]]" /etc/fstab ||
+		printf 'UUID=%s %s btrfs rw,noatime,compress=zstd:3,subvol=/%s 0 0\n' "$(findmnt -no UUID /)" "$2" "$1" >>/etc/fstab
+}
+setup() {
+	[[ $(findmnt -no FSTYPE /) == btrfs && $(running) == /@ ]] || fail "GlOS keeps copies only on a Btrfs disk with the system in @"
+	whole_disk
+	[[ -d /run/glos/disk/@snapshots ]] || btrfs -q subvolume create /run/glos/disk/@snapshots
+	mkdir -p /.snapshots
+	grep -q '[[:space:]]/\.snapshots[[:space:]]' /etc/fstab ||
+		printf '\n# Earlier versions of GlOS\nUUID=%s /.snapshots btrfs rw,noatime,compress=zstd:3,subvol=/@snapshots 0 0\n' "$(findmnt -no UUID /)" >>/etc/fstab
+	apart @apps /var/lib/flatpak
+	apart @log /var/log
+	apart @cache /var/cache
+	# A copy has to start from itself: only the start-up menu says which system is used.
+	sed -i -E '/^[^#]\S*\s+\/\s+btrfs/s/,?subvol(id)?=[^, \t]+//g' /etc/fstab
+	mountpoint -q /.snapshots || mount /.snapshots
+	chmod 750 /.snapshots
+	install -Dm640 /usr/share/glos/snapper-root /etc/snapper/configs/root
+	sed -i 's/^SNAPPER_CONFIGS=.*/SNAPPER_CONFIGS="root"/' /etc/conf.d/snapper
+	menu; list
+}
+
+mkdir -p /run/glos
+case ${1:-} in
+setup) setup ;;
+take) take "${2:-}" ;;
+after)
+	[[ $(running) == /@ ]] || exit 0
+	mkdir -p /var/lib/glos
+	touch /var/lib/glos/show /run/glos/changed
+	menu
+	if ready; then list; fi
+	;;
+boot)
+	mkdir -p /var/lib/glos
+	[[ ! -e /var/lib/glos/starting ]] || touch /var/lib/glos/show # the last start never got as far as the desktop
+	touch /var/lib/glos/starting
+	if [[ $(running) == /@snapshots/* ]]; then whole_disk; people /run/glos/disk/@ "" || true; fi
+	if ready; then tidy; fi
+	# Windows may have come, gone, or changed its place in the list of what this computer starts.
+	/usr/lib/glos/glos-start || true
+	menu
+	if ready; then list; fi
+	;;
+proven) # the desktop is up, so the last change was a good one
+	rm -f /var/lib/glos/starting
+	# A change made since the computer started has not been through a start yet.
+	[[ $(running) == /@ && -e /var/lib/glos/show && ! -e /run/glos/changed ]] || exit 0
+	rm -f /var/lib/glos/show
+	menu
+	;;
+back) back "${2:-}" ;;
+*) fail "What should be done?" ;;
+esac

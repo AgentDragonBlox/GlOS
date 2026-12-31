@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Change how GlOS looks and works
+Exec=glos-settings
+Icon=glos-settings
+Categories=Settings;
+StartupWMClass=glos-settings

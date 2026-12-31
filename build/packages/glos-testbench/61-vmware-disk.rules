@@ -1,0 +1,3 @@
+# VMware's NVMe drive sometimes forgets to say that it is done. Linux asks again after 30 seconds, and until then
+# everything that uses the disk stands still ("timeout, completion polled" in dmesg). Here it asks after 8.
+ACTION!="remove", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="nvme*", ATTRS{model}=="VMware Virtual NVMe Disk*", ATTR{queue/io_timeout}="8000"

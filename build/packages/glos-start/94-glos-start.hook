@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/share/glos/start/*
+
+[Action]
+Description = Updating the start-up program...
+When = PostTransaction
+Exec = /usr/lib/glos/glos-start

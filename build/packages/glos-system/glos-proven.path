@@ -1,0 +1,8 @@
+[Unit]
+Description=Wait for the desktop to be up
+
+[Path]
+PathModified=/run/glos-up/desktop
+
+[Install]
+WantedBy=multi-user.target

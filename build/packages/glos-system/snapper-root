@@ -1,0 +1,12 @@
+# Copies are made and thinned out by glos-copies.
+SUBVOLUME="/"
+FSTYPE="btrfs"
+QGROUP=""
+ALLOW_USERS=""
+ALLOW_GROUPS=""
+SYNC_ACL="no"
+BACKGROUND_COMPARISON="no"
+NUMBER_CLEANUP="no"
+TIMELINE_CREATE="no"
+TIMELINE_CLEANUP="no"
+EMPTY_PRE_POST_CLEANUP="no"

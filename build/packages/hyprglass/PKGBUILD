@@ -1,0 +1,41 @@
+# The glass plugin, built against our own Hyprland package.
+# Adapted from the recipe in the hyprglass repository by the Hyprnux team.
+
+pkgname=hyprglass
+pkgver=1.3.0
+pkgrel=28
+_commit=11c0dd6a3f8ce7ecfb22471a67931244b24ce367 # v1.3.0, made for Hyprland 0.57.2
+pkgdesc='Liquid glass for Hyprland windows and layers'
+arch=(x86_64)
+url='https://github.com/hyprnux/hyprglass'
+license=(BSD-3-Clause)
+depends=('hyprland=0.57.2')
+makedepends=(git pixman libdrm wayland)
+options=(!debug)
+source=("hyprglass::git+$url.git#commit=$_commit" glos.patch)
+sha256sums=(SKIP SKIP) # the full commit id above already pins the source
+
+# bend_in and bend_up: the bend of the GlOS drawing, and a small even squeeze at the rim of the bars.
+# A stronger frost, panels inside a window that follow what changes behind the window,
+# presets that change at once while the desktop runs, the minimise button, which Hyprland drops,
+# a gadget that keeps its edge still while it is resized,
+# glass that redraws only when something moved behind it, and that gives way when frames are late or on battery,
+# and an answer when a live picture is asked of a window that has just gone.
+# Apps with a top row of their own keep it, with our buttons in it. The strip of others hides above the screen when they fill it.
+# Fingers move and resize windows and press their buttons, as the mouse does.
+prepare() {
+	cd hyprglass
+	patch -p1 -i ../glos.patch
+}
+
+build() {
+	cd hyprglass
+	make CXX=g++ HYPRGLASS_VERSION="$pkgver"
+}
+
+package() {
+	cd hyprglass
+	install -Dm755 hyprglass.so "$pkgdir/usr/lib/hyprglass/hyprglass.so"
+	install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+	install -Dm644 protocols/hyprglass-item-v1.xml -t "$pkgdir/usr/share/hyprglass/"
+}

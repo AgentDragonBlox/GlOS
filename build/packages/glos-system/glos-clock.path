@@ -1,0 +1,8 @@
+[Unit]
+Description=Wait for the time from the internet
+
+[Path]
+PathExists=/run/systemd/timesync/synchronized
+
+[Install]
+WantedBy=multi-user.target

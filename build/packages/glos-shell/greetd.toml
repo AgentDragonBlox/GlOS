@@ -1,0 +1,9 @@
+[terminal]
+vt = 1
+
+[general]
+service = "glos-sign-in"
+
+[default_session]
+command = "env HOME=/var/lib/glos/greeter XDG_CACHE_HOME=/var/lib/glos/greeter/cache XDG_CONFIG_HOME=/var/lib/glos/greeter/config /usr/lib/glos/glos-session greeter"
+user = "greeter"

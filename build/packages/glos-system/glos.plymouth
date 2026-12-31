@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=GlOS
+Description=The name in white on black, with water rising in the O
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/glos
+ScriptFile=/usr/share/plymouth/themes/glos/glos.script

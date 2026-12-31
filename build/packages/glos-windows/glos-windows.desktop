@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Windows app
+Comment=Opens and installs Windows apps
+Exec=glos-windows %f
+Icon=glos-windows-app
+NoDisplay=true
+StartupWMClass=glos-windows
+MimeType=application/vnd.microsoft.portable-executable;application/x-ms-dos-executable;application/x-msdownload;application/x-dosexec;application/x-msi;application/vnd.ms-msi;

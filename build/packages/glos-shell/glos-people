@@ -1,0 +1,54 @@
+#!/bin/bash
+# How each person's sign-in screen looks. The sign-in screen cannot open anybody's home, so the desktop puts a copy here.
+#   show GLASS NIGHT KEYS FACE WALLPAPER   the desktop, when one of them changes
+#   finger true|false                      the desktop or Settings: whether a finger opens the account
+#   open                                   the desktop or Settings: notes whether the account has no password
+#   list | last LOGIN                      the sign-in screen
+export LC_ALL=C.UTF-8
+all=/var/lib/glos/people
+last=/var/lib/glos/greeter/last
+mine() {
+	mine=$all/$(id -un)
+	umask 022
+	mkdir -p "$mine" && [[ -O $mine && ! -L $mine ]] || exit 1
+}
+open() { # anybody may ask this about themselves
+	if [[ $(passwd -S 2>/dev/null) == "$(id -un) NP "* ]]; then : >"$mine/open"; else rm -f "${mine:?}/open"; fi
+}
+case $1 in
+open)
+	mine
+	open
+	;;
+finger)
+	mine
+	if [[ $2 == true ]]; then : >"$mine/finger"; else rm -f "${mine:?}/finger"; fi
+	;;
+show)
+	mine
+	put() { # file, name there
+		if [[ -f $1 ]]; then cmp -s "$1" "$mine/$2" || { cp "$1" "$mine/$2.new" && mv "$mine/$2.new" "$mine/$2"; }; else rm -f "${mine:?}/$2"; fi
+	}
+	put "$5" face
+	put "$6" wall
+	printf '%s\t%s\t%s\n' "$2" "$3" "$4" >"$mine/look.new" && mv "$mine/look.new" "$mine/look"
+	open
+	;;
+list)
+	first=$(cat "$last" 2>/dev/null)
+	getent passwd | while IFS=: read -r login _ uid _ full _ shell; do
+		((uid >= 1000 && uid < 60000)) && [[ $shell != */nologin && $shell != */false ]] || continue
+		mine=$all/$login glass= night= keys= finger= face= wall= open=
+		if [[ -d $mine && ! -L $mine && $(stat -c %u "$mine") == "$uid" ]]; then # nobody can dress up as somebody else
+			IFS=$'\t' read -r glass night keys _ <"$mine/look"
+			[[ -f $mine/finger && ! -L $mine/finger ]] && finger=true
+			[[ -f $mine/open && ! -L $mine/open ]] && open=true
+			[[ -f $mine/face && ! -L $mine/face ]] && face=$mine/face
+			[[ -f $mine/wall && ! -L $mine/wall ]] && wall=$mine/wall
+		fi
+		full=${full%%,*}; full=${full:-${login^}}
+		printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$login" "${full//$'\t'/ }" "$glass" "$night" "$keys" "$face" "$wall" "$finger" "$open"
+	done | { [[ -n $first ]] && awk -F'\t' -v f="$first" '$1 == f { print; next } { rest = rest $0 "\n" } END { printf "%s", rest }' || cat; }
+	;;
+last) printf '%s\n' "$2" >"$last" ;;
+esac

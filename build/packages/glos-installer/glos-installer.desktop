@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install GlOS
+Comment=Put GlOS on this computer
+Exec=glos-installer
+Icon=glos-installer
+Categories=System;
+StartupWMClass=glos-installer

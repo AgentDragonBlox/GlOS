@@ -1,0 +1,11 @@
+# Apps with a top row of their own have the window buttons in it; the glass frame is for the others.
+[org.gnome.desktop.wm.preferences]
+button-layout=':minimize,maximize,close'
+
+[org.gnome.desktop.interface]
+font-name='Inter Variable 11'
+document-font-name='Inter Variable 11'
+monospace-font-name='JetBrains Mono 11'
+icon-theme='GlOS'
+gtk-theme='adw-gtk3'
+accent-color='blue'

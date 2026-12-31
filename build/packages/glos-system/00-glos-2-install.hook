@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Type = Package
+Target = *
+
+[Action]
+Description = Keeping a copy of GlOS as it is now...
+When = PreTransaction
+Exec = /usr/lib/glos/glos-copies take install
+AbortOnFail

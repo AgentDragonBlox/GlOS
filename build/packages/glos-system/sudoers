@@ -1,0 +1,2 @@
+# The owner of the computer may change it, after typing the password.
+%wheel ALL=(ALL:ALL) ALL

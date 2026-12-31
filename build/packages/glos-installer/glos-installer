@@ -1,0 +1,4 @@
+#!/bin/sh
+# Opens the installer. With "hello" it starts with the welcome screen.
+[ "${1:-}" = hello ] && export GLOS_HELLO=1
+exec qs --no-duplicate -p /usr/share/glos/shell/installer.qml

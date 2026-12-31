@@ -1,0 +1,13 @@
+[Unit]
+Description=Earlier versions of GlOS
+After=local-fs.target
+# People have to be right before anybody signs in.
+Before=systemd-user-sessions.service NetworkManager.service
+ConditionPathIsMountPoint=/boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/glos/glos-copies boot
+
+[Install]
+WantedBy=multi-user.target

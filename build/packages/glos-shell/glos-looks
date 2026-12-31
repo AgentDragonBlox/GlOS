@@ -1,0 +1,41 @@
+#!/bin/bash
+# Gives other apps the look of GlOS. glos-looks day|night <text size in percent> <screen size in percent> glass|lights
+# The desktop runs it at the start, and each time one of them changes.
+if [[ $1 == night ]]; then time=night scheme=prefer-dark theme=adw-gtk3-dark; else time=day scheme=default theme=adw-gtk3; fi
+size=${2:-100}; [[ $size =~ ^[0-9]+$ ]] || size=100
+screen=${3:-100}; [[ $screen =~ ^[0-9]+$ ]] || screen=100
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+
+# GNOME apps, Firefox and apps from Flathub listen to these.
+set_to() { [[ $(gsettings get "$1" "$2") == "$3" ]] || gsettings set "$1" "$2" "$3"; }
+set_to org.gnome.desktop.interface color-scheme "'$scheme'"
+set_to org.gnome.desktop.interface gtk-theme "'$theme'"
+set_to org.gnome.desktop.interface text-scaling-factor "$((size / 100)).$(printf %02d $((size % 100)))"
+
+# The window buttons of GNOME apps look like ours. A file that somebody made there stays as it is.
+file=$config/gtk-4.0/gtk.css
+if [[ $4 == lights ]]; then buttons=lights; else buttons=glass; fi
+if [[ ! -e $file ]] || { head -1 "$file" | grep -q "^/\* GlOS: " && ! cmp -s "$file" /usr/share/glos/gtk-$buttons.css; }; then
+	mkdir -p "${file%/*}" && cp /usr/share/glos/gtk-$buttons.css "$file"
+fi
+
+# Qt apps read a file. Only the lines about the look are ours, so other choices in it stay.
+file=$config/qt6ct/qt6ct.conf
+mkdir -p "${file%/*}"
+if [[ ! -s $file ]]; then
+	cp /usr/share/glos/qt6ct.conf "$file"
+fi
+colours=/usr/share/glos/qt-$time.conf
+grep -q "^color_scheme_path=$colours$" "$file" || sed -i "s|^color_scheme_path=.*|color_scheme_path=$colours|" "$file"
+
+# Steam and older programs draw in the screen's own dots. This tells them how many go into an inch, 96 being the usual.
+[[ -z $DISPLAY ]] || timeout 5 xprop -root -f RESOURCE_MANAGER 8s -set RESOURCE_MANAGER "Xft.dpi:	$(((96 * screen * size + 5000) / 10000))
+"
+
+# Where Documents, Pictures and the rest are, for apps that ask.
+if [[ ! -e $config/user-dirs.dirs ]]; then
+	for pair in DESKTOP:Desktop DOWNLOAD:Downloads DOCUMENTS:Documents MUSIC:Music PICTURES:Pictures VIDEOS:Videos; do
+		mkdir -p "$HOME/${pair#*:}"
+		echo "XDG_${pair%:*}_DIR=\"\$HOME/${pair#*:}\""
+	done >"$config/user-dirs.dirs"
+fi

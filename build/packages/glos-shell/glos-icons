@@ -1,0 +1,19 @@
+#!/bin/bash
+# Draws the icons of other apps, for the few that Qt cannot draw well by itself. Says which ones there are.
+out=${XDG_CACHE_HOME:-$HOME/.cache}/glos/icons
+mkdir -p "$out"
+IFS=: read -ra places <<<"${XDG_DATA_HOME:-$HOME/.local/share}:$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+declare -A seen
+for place in "${places[@]}"; do
+	for file in "$place"/icons/hicolor/scalable/apps/*.svg; do
+		name=${file##*/} name=${name%.svg}
+		[[ -r $file && -z ${seen[$name]} ]] || continue
+		seen[$name]=1
+		picture=$out/$name.png
+		# A new version of the app may bring a new icon.
+		if [[ ! -s $picture || $(stat -Lc %Y "$file") != $(stat -c %Y "$picture") ]]; then
+			timeout 5 rsvg-convert -a -w 256 -h 256 -o "$picture.new" "$file" 2>/dev/null && mv "$picture.new" "$picture" && touch -r "$file" "$picture" || { rm -f "$picture.new"; continue; }
+		fi
+		echo "$name"
+	done
+done

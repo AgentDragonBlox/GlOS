@@ -1,0 +1,8 @@
+[Unit]
+Description=The same clock for GlOS and Windows
+
+[Service]
+Type=oneshot
+# The file it waits for stays, so without this it would start again and again.
+RemainAfterExit=yes
+ExecStart=/usr/lib/glos/glos-clock

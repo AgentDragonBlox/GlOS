@@ -1,0 +1,3 @@
+# With its own gliding mouse, VMware goes silent for two seconds when a held button reaches its window's edge or its toolbar.
+# An ordinary mouse stays inside until Ctrl+Alt, so nothing is lost.
+ACTION!="remove", SUBSYSTEM=="serio", DRIVER=="psmouse", ATTR{protocol}=="VirtualPS/2", ATTR{protocol}="ImPS/2"

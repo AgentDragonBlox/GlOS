@@ -1,0 +1,9 @@
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "Preferences": {
+      "browser.tabs.inTitlebar": { "Value": 1, "Status": "default" }
+    }
+  }
+}

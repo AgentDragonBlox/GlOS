@@ -1,0 +1,57 @@
+// The name in white on black. Water rises in the O, then sways until GlOS is ready. Pictures come from build/art/boot.py.
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+Plymouth.SetRefreshRate(30);
+
+wide = Window.GetWidth();
+tall = Window.GetHeight();
+size = wide * 0.361;
+if (size > tall * 0.65) size = tall * 0.65;
+whole = Image("name.png");
+part = size / whole.GetWidth();
+name = Sprite(whole.Scale(size, whole.GetHeight() * part));
+left = Math.Int((wide - size) / 2);
+top = Math.Int((tall - whole.GetHeight() * part) / 2 - tall * 0.03);
+name.SetPosition(Window.GetX() + left, Window.GetY() + top, 1);
+
+unit = size / 150.1057;
+inner = Math.Int(30 * unit + 0.5);
+water = Sprite();
+water.SetPosition(Window.GetX() + left + Math.Int((61.4 + 22 - 15) * unit + 0.5), Window.GetY() + top + Math.Int((30.5 - 15) * unit + 0.5), 2);
+RISE = 135;
+SWAY = 90;
+frame = 0;
+asked = 0;
+
+fun picture(n) {
+    if (n < RISE) return Image("rise-" + n + ".png").Scale(inner, inner);
+    n = (n - RISE) % SWAY;
+    if (!sway[n]) sway[n] = Image("sway-" + n + ".png").Scale(inner, inner);
+    return sway[n];
+}
+fun refresh() {
+    water.SetImage(picture(frame));
+    frame++;
+}
+Plymouth.SetRefreshFunction(refresh);
+
+// The disk lock, and anything else that needs an answer.
+question = Sprite();
+dots = Sprite();
+fun ask(prompt, count) {
+    line = "";
+    for (i = 0; i < count; i++) line += "\u2022 ";
+    if (count == 0) line = "Type your password";
+    q = Image.Text(prompt, 1, 1, 1, 1, "Inter 15");
+    d = Image.Text(line, 0.6, 0.75, 0.9, 1, "Inter 15");
+    question.SetImage(q);
+    dots.SetImage(d);
+    question.SetPosition(Window.GetX() + (wide - q.GetWidth()) / 2, Window.GetY() + tall * 0.7, 3);
+    dots.SetPosition(Window.GetX() + (wide - d.GetWidth()) / 2, Window.GetY() + tall * 0.7 + 40, 3);
+}
+fun normal() {
+    question.SetImage(Image(1, 1));
+    dots.SetImage(Image(1, 1));
+}
+Plymouth.SetDisplayPasswordFunction(ask);
+Plymouth.SetDisplayNormalFunction(normal);

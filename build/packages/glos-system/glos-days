@@ -1,0 +1,169 @@
+#!/bin/bash
+# Which day of Arch this computer follows. Every night a robot takes the newest Arch, builds the glass for it and tries the
+# desktop. Only when that worked does it sign a small list, the "day". This script moves the computer from one day to the next.
+#   look          for whoever is signed in: names what would change, and changes nothing
+#   take [apps]   as root: gets everything first, checks it, and only then installs it
+#   from ADDRESS  as root: where the days are published
+#   now           says which day this is
+# Two keys. The owner's is part of GlOS and never leaves their computer: it says which robots may sign days (glos-keys).
+# The robot's signs the days (glos-day) and what it built. So a robot that was broken into can be replaced from afar.
+# It ends with 3 when nothing could be reached, 4 when there is no address yet, 5 when something could not be trusted.
+set -euo pipefail
+export PATH=/usr/bin LC_ALL=C.UTF-8
+umask 022
+owner=/usr/share/pacman/keyrings/glos.gpg
+state=/var/lib/glos
+fail() { echo "$1" >&2; exit "${2:-1}"; }
+
+setting() { # place or mirror. What somebody chose for this computer wins.
+	local value; value=$(cat /etc/glos/updates /usr/share/glos/updates 2>/dev/null | sed -n "s/^$1=//p" | grep -m1 . || true)
+	[[ -z $value || $value =~ ^https?://[A-Za-z0-9._~:/%+-]+$ ]] || fail "That address cannot be used: $value"
+	echo "${value%/}"
+}
+field() { awk -v name="$1" '$1 == name { print $2; exit }' "$2" 2>/dev/null || true; } # name, file
+number() { local n; n=$(field number "$1"); [[ $n =~ ^[1-9][0-9]{0,8}$ ]] && echo "$n" || echo 0; }
+
+unseal() { # sealed, keyring, result: whose signature is on it. Nothing comes out unless the signature is good.
+	local said; rm -f "$3" "$3.half"
+	said=$(gpgv --homedir "$dir" --keyring "$2" --status-fd 1 --output "$3.half" "$1" 2>/dev/null) || return 1
+	mv "$3.half" "$3"
+	awk '$2 == "VALIDSIG" { print $NF; n++ } END { exit n != 1 }' <<<"$said"
+}
+fetch() { # both lists, checked, into $dir
+	local name who n
+	for name in glos-keys glos-day; do
+		curl -fsSL --connect-timeout 15 --max-time 60 --retry 2 --max-filesize 262144 -o "$dir/$name.signed" "$place/$name" || return 3
+	done
+	unseal "$dir/glos-keys.signed" "$owner" "$dir/glos-keys" >/dev/null || return 5
+	[[ $(head -1 "$dir/glos-keys") == "glos-keys 1" ]] || return 5
+	# Older than what this computer has already seen: somebody may be bringing back a robot that was thrown out.
+	(($(number "$dir/glos-keys") >= $(number $state/keys) && $(number "$dir/glos-keys") > 0)) || return 5
+	awk '$1 == "robot" && $2 ~ /^[0-9A-F]{40}$/ { print $3 }' "$dir/glos-keys" | while read -r n; do base64 -d <<<"$n"; done >"$dir/robots.gpg" || return 5
+	who=$(unseal "$dir/glos-day.signed" "$dir/robots.gpg" "$dir/glos-day") || return 5
+	grep -q "^robot $who " "$dir/glos-keys" || return 5
+	[[ $(head -1 "$dir/glos-day") == "glos-day 1" ]] || return 5
+	[[ $(field arch "$dir/glos-day") =~ ^20[0-9]{2}/[01][0-9]/[0-3][0-9]$ ]] || return 5
+	[[ $(field packages "$dir/glos-day") =~ ^https?://[A-Za-z0-9._~:/%+-]+$ ]] || return 5
+	(($(number "$dir/glos-day") > 0)) || return 5
+	for name in core extra multilib glos; do [[ $(field $name "$dir/glos-day") =~ ^[0-9a-f]{64}$ ]] || return 5; done
+}
+lists() { # where the packages of that day are, for pacman
+	local mirror; mirror=$(setting mirror)
+	cat >"$dir/mirrorlist" <<-LIST
+		# Written by glos-days. GlOS uses Arch as it was on one day, because its glass is made for exactly those versions.
+		# The packages come from Arch's usual servers. What those have replaced since then comes from Arch's archive.
+		${mirror:+CacheServer = $mirror
+		}CacheServer = https://geo.mirror.pkgbuild.com/\$repo/os/\$arch
+		Server = https://archive.archlinux.org/repos/$(field arch "$dir/glos-day")/\$repo/os/\$arch
+	LIST
+	printf '# Written by glos-days.\nServer = %s\n' "$(field packages "$dir/glos-day")" >"$dir/glos-mirrorlist"
+	sed "s,/etc/pacman\.d/\(glos-\)\?mirrorlist,$dir/\1mirrorlist," /etc/pacman.conf >"$dir/pacman.conf"
+}
+sums() { # the lists of packages are the very ones the robot tried
+	local name
+	for name in core extra multilib glos; do
+		[[ $(sha256sum "$dir/sync/$name.db" 2>/dev/null | cut -d' ' -f1) == "$(field $name "$dir/glos-day")" ]] || return 1
+	done
+}
+sync_lists() { # words to put in front of pacman
+	rm -f "$dir/db.lck"
+	ln -sfn /var/lib/pacman/local "$dir/local"
+	"$@" pacman --config "$dir/pacman.conf" --dbpath "$dir" --logfile /dev/null -Sy >/dev/null 2>&1 || true
+	sums && return 0
+	# pacman keeps a list that is newer than the one on the server, which is wrong after going back or a change of address.
+	"$@" pacman --config "$dir/pacman.conf" --dbpath "$dir" --logfile /dev/null -Syy >/dev/null 2>&1 || return 3
+	sums || return 5
+}
+
+look() {
+	local made
+	dir=${XDG_CACHE_HOME:-$HOME/.cache}/glos/packages
+	mkdir -p "$dir"
+	place=$(setting place)
+	[[ -n $place ]] || exit 4
+	fetch || exit $?
+	# An older day than this one is no update: the place it comes from has fallen behind.
+	(($(number "$dir/glos-day") >= $(number $state/day))) || exit 0
+	lists
+	sync_lists fakeroot -- || exit $?
+	pacman --config "$dir/pacman.conf" --dbpath "$dir" -Qu 2>/dev/null | grep -v '\[ignored\]' | cut -d' ' -f1 || true
+	# Two things worth saying: this is the version somebody just went back from, and nothing has passed for weeks.
+	[[ $(number "$dir/glos-day") != "$(cat $state/left 2>/dev/null)" ]] || echo "#left"
+	made=$(field made "$dir/glos-day")
+	[[ ! $made =~ ^[0-9]+$ ]] || (($(date +%s) - made < 14 * 86400)) || echo "#since $made"
+}
+
+trust() { # the robots of today may sign packages, and no others
+	local who key old
+	touch $state/robots
+	pacman-key --list-keys "$(gpg --homedir "$dir" --show-keys --with-colons "$owner" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')" &>/dev/null || pacman-key --populate glos &>/dev/null
+	while read -r _ who key; do
+		! grep -qx "$who" $state/robots || continue
+		base64 -d <<<"$key" >"$dir/robot.gpg"
+		pacman-key --add "$dir/robot.gpg" &>/dev/null && pacman-key --lsign-key "$who" &>/dev/null || return 5
+		echo "$who" >>$state/robots
+	done < <(grep -E '^robot [0-9A-F]{40} ' "$dir/glos-keys")
+	while read -r old; do
+		! grep -q "^robot $old " "$dir/glos-keys" || continue
+		pacman-key --delete "$old" &>/dev/null || true
+		sed -i "/^$old$/d" $state/robots
+	done < <(cat $state/robots)
+	cp "$dir/glos-keys" $state/keys
+}
+
+put_back() {
+	local code=$?
+	if [[ -d /run/glos/days-before ]]; then
+		if [[ $(pacman -Q | sha256sum) == "$was" ]]; then
+			cp -a /run/glos/days-before/{mirrorlist,glos-mirrorlist} /etc/pacman.d/
+			rm -rf /var/lib/pacman/sync
+			cp -a /run/glos/days-before/sync /var/lib/pacman/sync
+		fi
+		rm -rf /run/glos/days-before
+	fi
+	exit "$code"
+}
+take() {
+	local new=1
+	dir=/var/cache/glos-days
+	mkdir -p $dir $state /run/glos
+	place=$(setting place)
+	if [[ -z $place ]]; then exec pacman -Syu --needed --noconfirm --noprogressbar "$@"; fi
+	echo ":: Synchronizing with the newest day"
+	fetch || { new=$?; [[ $new != 5 ]] || fail "The list of updates could not be trusted. Nothing was changed." 5; fail "The list of updates could not be reached. Nothing was changed." 3; }
+	if (($(number $dir/glos-day) < $(number $state/day))); then exec pacman -Su --needed --noconfirm --noprogressbar "$@"; fi
+	[[ ! -e /var/lib/pacman/db.lck ]] || fail "Something is being installed. Wait until it is done."
+	trust || fail "The keys could not be taken up. Nothing was changed." 5
+	lists
+	sync_lists || { [[ $? == 3 ]] && fail "The packages could not be reached. Nothing was changed." 3 || fail "The packages are not the ones that were tried. Nothing was changed." 5; }
+	# Everything is here and checked before the first change, so losing the internet halfway does no harm.
+	pacman --config $dir/pacman.conf --dbpath $dir --logfile /dev/null -Suw --needed --noconfirm --noprogressbar "$@" || fail "Not everything could be downloaded. Nothing was changed." 3
+	was=$(pacman -Q | sha256sum)
+	rm -rf /run/glos/days-before /run/glos/days-half
+	mkdir /run/glos/days-half
+	cp -a /etc/pacman.d/{mirrorlist,glos-mirrorlist} /var/lib/pacman/sync /run/glos/days-half/
+	mv /run/glos/days-half /run/glos/days-before # glos-copies puts these in the copy it takes, so an earlier version keeps its own day
+	trap put_back EXIT
+	trap 'exit 1' TERM INT HUP
+	cp $dir/{mirrorlist,glos-mirrorlist} /etc/pacman.d/
+	cp $dir/sync/{core,extra,multilib,glos}.db /var/lib/pacman/sync/
+	pacman -Su --needed --noconfirm --noprogressbar "$@"
+	cp $dir/glos-day $state/day
+	rm -f $state/left
+	# Earlier versions are whole copies, so the old packages are of no use to them.
+	pacman -Sc --noconfirm &>/dev/null || true
+}
+
+case ${1:-} in
+look) look ;;
+take) ((EUID == 0)) || fail "Only for root"; take "${@:2}" ;;
+from)
+	((EUID == 0)) || fail "Only for root"
+	[[ ${2:-} =~ ^https?://[A-Za-z0-9._~:/%+-]+$ ]] || fail "glos-days from https://..."
+	mkdir -p /etc/glos
+	{ grep -v '^place=' /etc/glos/updates 2>/dev/null || true; echo "place=$2"; } >/etc/glos/updates.new
+	mv /etc/glos/updates.new /etc/glos/updates
+	;;
+now) printf '%s of %s\n' "$(number $state/day)" "$(field arch $state/day)" ;;
+*) fail "glos-days look | take | from ADDRESS | now" ;;
+esac

@@ -1,0 +1,2 @@
+# Test machine only: VMware's drive sometimes forgets to say it is done. Ask again after 3 seconds, from the first moment.
+nvme_core.io_timeout=3

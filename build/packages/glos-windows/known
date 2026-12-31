@@ -1,0 +1,42 @@
+# Windows apps that people often try. The first word starts the app's name: small letters, digits and "-".
+# "own": GlOS has it already (its desktop file). "store": there is one made for Linux in the App store (its Flathub name).
+# "never": what stands in the way.
+firefox	own	firefox
+steam	own	steam
+google-chrome	store	com.google.Chrome
+chrome	store	com.google.Chrome
+chromium	store	org.chromium.Chromium
+brave	store	com.brave.Browser
+opera	store	com.opera.Opera
+vivaldi	store	com.vivaldi.Vivaldi
+discord	store	com.discordapp.Discord
+spotify	store	com.spotify.Client
+vlc	store	org.videolan.VLC
+zoom	store	us.zoom.Zoom
+telegram	store	org.telegram.desktop
+signal	store	org.signal.Signal
+slack	store	com.slack.Slack
+obs-studio	store	com.obsproject.Studio
+blender	store	org.blender.Blender
+gimp	store	org.gimp.GIMP
+inkscape	store	org.inkscape.Inkscape
+krita	store	org.kde.krita
+audacity	store	org.audacityteam.Audacity
+libreoffice	store	org.libreoffice.LibreOffice
+thunderbird	store	org.mozilla.Thunderbird
+microsoft-visual-studio-code	store	com.visualstudio.code
+visual-studio-code	store	com.visualstudio.code
+obsidian	store	md.obsidian.Obsidian
+qbittorrent	store	org.qbittorrent.qBittorrent
+handbrake	store	fr.handbrake.ghb
+riot	never	Its protection against cheating only runs on Windows.
+valorant	never	Its protection against cheating only runs on Windows.
+faceit	never	Its protection against cheating only runs on Windows.
+vanguard	never	It works inside Windows itself.
+microsoft-365	never	Its installer only runs on Windows. office.com works in Firefox.
+microsoft-office	never	Its installer only runs on Windows. office.com works in Firefox.
+adobe-creative-cloud	never	Its installer only runs on Windows.
+creative-cloud	never	Its installer only runs on Windows.
+nvidia-package-launcher	never	It is a driver for Windows. GlOS has its own.
+nvidia-app	never	It is a driver for Windows. GlOS has its own.
+nvidia-geforce	never	It is a driver for Windows. GlOS has its own.

@@ -1,0 +1,7 @@
+#!/bin/bash
+# mkinitcpio: what the first moments of a start from the stick need.
+build() {
+	map add_module overlay squashfs isofs loop vfat exfat nls_cp437 nls_iso8859_1 sr_mod sd_mod uas usb_storage vmd
+	map add_binary mount mountpoint losetup blkid
+	add_runscript
+}

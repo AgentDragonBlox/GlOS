@@ -1,0 +1,2 @@
+// On the stick there is nobody to ask for a password. An installed GlOS does not have this file.
+polkit.addRule(function(action, subject) { if (subject.user == "glos" && subject.local) return polkit.Result.YES; });

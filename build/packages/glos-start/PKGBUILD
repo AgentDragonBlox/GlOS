@@ -1,0 +1,64 @@
+# What a computer starts GlOS from: with Secure Boot on or off, and next to Windows.
+#
+# Secure Boot only starts what Microsoft signed. It signed shim for Fedora, so that comes from there, unchanged. shim
+# starts what is signed with a key that the owner of the computer said yes to once, on its blue screen: the GlOS key.
+# The secret half of that key is outside this project, in GLOS_KEY. Everybody who said yes trusts it, so it must never be
+# published or lost: with a new key, everybody has to say yes again.
+
+pkgname=glos-start
+pkgver=0.1.0
+pkgrel=4
+pkgdesc='The GlOS start-up programs: Secure Boot, the choice between GlOS and Windows, and the start-up menu'
+arch=(x86_64)
+license=(BSD-2-Clause BSD-3-Clause GPL-3.0-or-later)
+depends=(bash efibootmgr util-linux coreutils)
+makedepends=(limine refind sbsigntools librsvg inter-font binutils python)
+options=(!debug !strip)
+source=(glos-start choice.conf 94-glos-start.hook glos.svg windows.svg chosen.svg chosen-small.svg settings.svg off.svg black.svg empty.svg
+	shim-x64-16.1-7.x86_64.rpm) # https://dl.fedoraproject.org, Fedora 44 updates
+noextract=(shim-x64-16.1-7.x86_64.rpm)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP 4badee0c00c4c41a53f41c8a2dd566dca815ca051f1d2fba92490d0a0194f5c3)
+key=${GLOS_KEY:-$HOME/.glos-start-key}
+
+sign() { sbsign --key "$key/key.pem" --cert "$key/cert.pem" --output "$2" "$1" && sbverify --cert "$key/cert.pem" "$2"; }
+
+build() {
+	[[ -s $key/key.pem && -s $key/cert.pem ]] || { echo "The GlOS key is not in $key" >&2; return 1; }
+	bsdtar -xf shim-x64-*.rpm ./usr
+	cp usr/lib/efi/shim/16.1-7/EFI/fedora/{shimx64,mmx64}.efi .
+	# shim wants to know which version of what it starts. Limine does not say so itself.
+	local v end
+	v=$(pacman -Q limine | cut -d' ' -f2)
+	printf 'sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\nlimine,1,Limine,limine,%s,https://limine-bootloader.org\nlimine.glos,1,GlOS,glos-start,%s,none\n' "${v%-*}" "$pkgver-$pkgrel" >sbat.csv
+	end=$(objdump -p /usr/share/limine/BOOTX64.EFI | awk '$1 == "SizeOfImage" { print $2 }')
+	objcopy --set-section-alignment '*=4096' --add-section .sbat=sbat.csv --change-section-vma .sbat=0x$end --set-section-flags .sbat=contents,alloc,load,readonly,data /usr/share/limine/BOOTX64.EFI limine-sbat.efi
+	sign limine-sbat.efi menu.efi
+	# rEFInd is unchanged, but for two lines on the screen that say in plain words what happens.
+	python3 - <<-'PY'
+		b = open("/usr/share/refind/refind_x64.efi", "rb").read()
+		for old, new in (("Automatic boot", "Starts"), ("Boot %s from %s", "Enter starts %s")):
+		    a, c = (("\0" + x.ljust(len(old), "\0") + "\0").encode("utf-16le") for x in (old, new))
+		    assert b.count(a) == 1 and len(a) == len(c), old
+		    b = b.replace(a, c)
+		open("words.efi", "wb").write(b)
+	PY
+	sign words.efi choice.efi
+	mkdir -p choice
+	for name in glos windows chosen chosen-small black; do rsvg-convert -o choice/$name.png $name.svg; done
+	rsvg-convert -o choice/func_firmware.png settings.svg
+	rsvg-convert -o choice/func_shutdown.png off.svg
+	# What kind of disk it is on: nothing to see.
+	for name in internal external optical net efi; do cp empty.svg vol_$name.svg; rsvg-convert -o choice/vol_$name.png vol_$name.svg; done
+	cp /usr/share/refind/fonts/ubuntu-mono-24.png choice/letters.png
+}
+
+package() {
+	local d=$pkgdir/usr/share/glos/start
+	install -Dm644 shimx64.efi mmx64.efi menu.efi choice.efi choice.conf -t "$d"
+	install -Dm644 "$key/cert.cer" "$d/GlOS-key.cer"
+	install -Dm644 "$key/cert.pem" "$d/GlOS-key.pem"
+	install -Dm644 choice/* -t "$d/choice"
+	install -Dm755 glos-start -t "$pkgdir/usr/lib/glos/"
+	install -Dm644 94-glos-start.hook -t "$pkgdir/usr/share/libalpm/hooks/"
+	install -Dm644 /usr/share/licenses/refind/LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/refind"
+}

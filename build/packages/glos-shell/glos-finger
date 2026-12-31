@@ -1,0 +1,47 @@
+#!/bin/bash
+# Fingerprints.
+#   state           the desktop asks: "none", "unknown" for a reader without a driver, or "ready", how many touches a new
+#                   finger takes, and the fingers known already
+#   (nothing)       signing in asks, with the answer to "Password:" as input: the screen gives a mark and a number when it
+#                   waits for a finger
+#   feel            signing in waits for the finger. greetd cannot break off a wait, so the sign-in screen leaves a file with
+#                   that number when a password is typed instead, and this gives up at once.
+export LC_ALL=C.UTF-8
+if [[ ${1:-} != state ]]; then
+	IFS= read -r -d '' word || true
+	[[ $word =~ ^$'\001finger'([0-9]{1,16})$ ]] || exit 1
+	[[ ${1:-} == feel ]] || exit 0
+	stop=/run/user/$(id -u greeter)/glos-finger-${BASH_REMATCH[1]}
+	trap 'kill "$reader" 2>/dev/null; rm -f "$stop"' EXIT
+	for tries in 1 2 3; do
+		exec {from}< <(exec fprintd-verify -- "$PAM_USER" 2>&1)
+		reader=$! matched=
+		while :; do
+			if IFS= read -r -t 0.1 line <&"$from"; then
+				case $line in
+					*"verify-match"*) matched=1 ;;
+					*"verify-no-match"*) echo "failed to match" ;;
+					*"verify-retry"* | *"verify-swipe"* | *"verify-finger"* | *"verify-remove"*) echo "again" ;;
+				esac
+			elif (($? <= 128)); then break # it has ended
+			elif [[ -e $stop ]] || ((SECONDS > 600)); then exit 1; fi
+		done
+		wait "$reader" && [[ $matched ]] && exit 0
+		exec {from}<&-
+	done
+	exit 1
+fi
+at=$(busctl --json=short call net.reactivated.Fprint /net/reactivated/Fprint/Manager net.reactivated.Fprint.Manager GetDefaultDevice 2>/dev/null | grep -o '/net/[A-Za-z0-9/_]*')
+if [[ -n $at ]]; then
+	touches=$(busctl get-property net.reactivated.Fprint "$at" net.reactivated.Fprint.Device num-enroll-stages 2>/dev/null | cut -d' ' -f2)
+	echo ready "${touches:-0}" $(fprintd-list "$(id -un)" 2>/dev/null | sed -n 's/^ *- #[0-9]*: //p')
+	exit
+fi
+list=/usr/lib/udev/hwdb.d/60-autosuspend-fingerprint-reader.hwdb
+for d in /sys/bus/usb/devices/*/; do
+	[[ -r $d/idVendor && -r $d/idProduct ]] || continue
+	read -r vendor <"$d/idVendor"; read -r product <"$d/idProduct"
+	name=$(cat "$d/product" 2>/dev/null)
+	if grep -qi "^usb:v${vendor}p${product}" "$list" 2>/dev/null || [[ ${name,,} == *finger* ]]; then echo unknown; exit; fi
+done
+echo none

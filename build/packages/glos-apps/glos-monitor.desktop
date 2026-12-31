@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=System monitor
+Comment=What the computer is doing
+Exec=glos-monitor
+Icon=/usr/share/glos/shell/icons/icon-monitor.png
+Categories=System;Monitor;
+StartupWMClass=glos-monitor
+Keywords=task;manager;memory;processor;

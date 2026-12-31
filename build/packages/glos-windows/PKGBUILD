@@ -1,0 +1,37 @@
+# Windows apps: Wine, which lets them run, DXVK, which draws their Direct3D with Vulkan, and what keeps each app in a place of its own.
+# The window that asks is part of glos-apps. Kept apart, so that it can be left out or removed.
+
+pkgname=glos-windows
+pkgver=0.1.0
+pkgrel=1
+_dxvk=3.2.1
+pkgdesc='Windows apps on GlOS'
+arch=(x86_64)
+license=(GPL-3.0-or-later Zlib)
+depends=('glos-apps>=0.6.0' 'wine>=11.23' wine-mono wine-gecko bubblewrap vulkan-icd-loader xdg-user-dirs procps-ng libnotify file)
+makedepends=(librsvg)
+options=(!debug !strip)
+source=("https://github.com/doitsujin/dxvk/releases/download/v$_dxvk/dxvk-$_dxvk.tar.gz"
+	"dxvk-license-$_dxvk::https://raw.githubusercontent.com/doitsujin/dxvk/v$_dxvk/LICENSE"
+	glos-windows glos-windows-inside open-link glos.reg known version glos-windows.desktop glos-windows-app.svg)
+sha256sums=('18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c'
+	'a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64'
+	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
+
+package() {
+	install -Dm755 glos-windows glos-windows-inside -t "$pkgdir/usr/lib/glos/"
+	install -Dm755 open-link "$pkgdir/usr/lib/glos/windows/xdg-open"
+	install -Dm644 glos.reg known -t "$pkgdir/usr/share/glos/windows/"
+	# Places are made anew when this changes.
+	echo "$(<version) dxvk $_dxvk" | install -Dm644 /dev/stdin "$pkgdir/usr/share/glos/windows/version"
+	for bits in x64 x32; do
+		install -Dm644 "dxvk-$_dxvk/$bits"/*.dll -t "$pkgdir/usr/share/glos/windows/$bits/"
+	done
+	install -Dm644 "dxvk-license-$_dxvk" "$pkgdir/usr/share/licenses/$pkgname/dxvk"
+	# Wine asks Linux to run every .exe with it, which would be outside the box.
+	install -d "$pkgdir/etc/binfmt.d"; ln -s /dev/null "$pkgdir/etc/binfmt.d/wine.conf"
+	printf '[Desktop Entry]\nType=Application\nName=Wine\nHidden=true\n' | install -Dm644 /dev/stdin "$pkgdir/usr/local/share/applications/wine.desktop"
+	install -d "$pkgdir/usr/share/icons/hicolor/256x256/apps"
+	rsvg-convert -w 256 -h 256 -o "$pkgdir/usr/share/icons/hicolor/256x256/apps/glos-windows-app.png" glos-windows-app.svg
+	install -Dm644 glos-windows.desktop -t "$pkgdir/usr/share/applications/"
+}

@@ -1,0 +1,11 @@
+# Playing games: Steam, which brings Proton for Windows games. Kept apart, so that it can be left out or removed.
+# The driver for the graphics card is not chosen here: Steam needs vulkan-driver and lib32-vulkan-driver.
+
+pkgname=glos-games
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='GlOS games: Steam and what it needs'
+arch=(any)
+license=(GPL-3.0-or-later)
+depends=(steam ttf-liberation)
+options=(!debug)

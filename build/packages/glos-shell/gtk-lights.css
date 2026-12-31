@@ -1,0 +1,11 @@
+/* GlOS: the window buttons of GNOME apps, in their own top row and as lights. glos-looks puts this in ~/.config/gtk-4.0. */
+windowcontrols.end:not(.empty) { margin: 0 4px 0 6px; padding: 0; border-spacing: 0; background: none; box-shadow: none; }
+windowcontrols.end > button { min-width: 24px; min-height: 30px; padding: 0; margin: 0; background: none; box-shadow: none; color: transparent; }
+windowcontrols.end > button > image { min-width: 14px; min-height: 14px; padding: 0; margin: 0; border-radius: 7px; -gtk-icon-size: 14px; -gtk-icon-filter: opacity(0); background-size: 14px; background-position: center; background-repeat: no-repeat; box-shadow: inset 0 0 0 1px rgba(0,0,0,.14), 0 1px 2px rgba(0,20,60,.18); }
+windowcontrols.end > button.minimize > image { background-image: -gtk-recolor(url("file:///usr/share/glos/button-minimise-symbolic.svg")), radial-gradient(9px 5px at 50% 2px, rgba(255,255,255,.55), rgba(255,255,255,0)); background-color: #febc2e; }
+windowcontrols.end > button.maximize > image { background-image: -gtk-recolor(url("file:///usr/share/glos/button-grow-symbolic.svg")), radial-gradient(9px 5px at 50% 2px, rgba(255,255,255,.55), rgba(255,255,255,0)); background-color: #28c840; }
+windowcontrols.end > button.close > image { background-image: -gtk-recolor(url("file:///usr/share/glos/button-close-symbolic.svg")), radial-gradient(9px 5px at 50% 2px, rgba(255,255,255,.55), rgba(255,255,255,0)); background-color: #ff5f57; }
+windowcontrols.end:hover > button.minimize { color: #7a4700; }
+windowcontrols.end:hover > button.maximize { color: #0a5614; }
+windowcontrols.end:hover > button.close { color: #7d0c08; }
+windowcontrols.end > button:active > image { filter: brightness(.85); }

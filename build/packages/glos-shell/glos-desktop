@@ -1,0 +1,19 @@
+#!/bin/bash
+# Runs the desktop: taskbar, menus, gadgets and wallpaper. Starts it again when it stops by accident.
+short=0
+while :; do
+	began=$SECONDS
+	# Up for a while: this version of GlOS works, so the start-up menu can stay out of sight.
+	(sleep 8; pgrep -P $$ -x 'qs|quickshell' >/dev/null && echo up >/run/glos-up/desktop) 2>/dev/null &
+	qs -p /usr/share/glos/shell
+	how=$?
+	# 0: it was told to end. 130 and 143: somebody stopped it on purpose.
+	case $how in 0 | 130 | 143) exit 0 ;; esac
+	# Signing out also takes the screen away from it.
+	sleep 0.3
+	hyprctl version >/dev/null 2>&1 || exit 0
+	if ((SECONDS - began < 10)); then ((++short)); else short=0; fi
+	logger -t glos-desktop "the desktop stopped ($how), starting it again"
+	# When it cannot start at all, do not try forever at full speed.
+	((short < 5)) || sleep 30
+done

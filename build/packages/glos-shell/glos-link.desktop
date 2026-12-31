@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Shortcut
+Exec=/usr/lib/glos/glos-link %f
+MimeType=application/x-desktop;
+NoDisplay=true
