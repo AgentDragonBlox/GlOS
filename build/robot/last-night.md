@@ -1,0 +1,24 @@
+2026-12-31
+- Day 11, with Arch of 2026/12/29
+- Hyprland 0.57.2-6, Qt 6.12.1-2
+- hyprglass-1.3.0-28.11-x86_64.pkg.tar.zst: built
+- quickshell-0.3.2-1.11-x86_64.pkg.tar.zst: built
+- glos-ui-0.11.2-1.11-x86_64.pkg.tar.zst: built
+- glos-apps-0.6.1-2.11-x86_64.pkg.tar.zst: built
+- All of GlOS is 701 packages, 9 of them from here
+- Starting Linux 7.3.11-arch1-2 in a pretend computer
+- Linux 7.3.11-arch1-2 starts
+- Hyprland starts
+- The desktop and both taskbars are there
+- The glass is loaded
+- glos-files opens
+- glos-settings opens
+- glos-terminal opens
+- glos-calendar opens
+- glos-monitor opens
+- glos-calculator opens
+- firefox opens
+- Signing in works
+- The sign-in screen is there
+- The desktop works. It took 1 minutes
+- NEW DAY 11
