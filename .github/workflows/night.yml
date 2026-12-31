@@ -9,7 +9,7 @@ on:
     - cron: "40 3 * * *" # Arch's archive has the new day by then
   push:
     branches: [main]
-    paths: ["build/ours/**"] # a change to GlOS itself, made by build/robot/fix.sh
+    paths: ["build/ours/**", "build/robot/*.sh", "build/robot/desk/**", ".github/workflows/night.yml"] # a change to GlOS itself, made by build/robot/fix.sh, or to the robot
   workflow_dispatch:
 permissions:
   contents: write
@@ -23,7 +23,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Make room, and see what this computer can do
         run: |
           df -h / /mnt
@@ -55,7 +55,7 @@ jobs:
           sudo cat /mnt/robot/report.md >>"$GITHUB_STEP_SUMMARY" || true
       - name: Keep what is needed to find a fault
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: what-went-wrong
           path: |
