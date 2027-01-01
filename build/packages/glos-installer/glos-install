@@ -1,12 +1,14 @@
 #!/bin/bash
 # Puts GlOS on a disk. Runs as the owner of the computer, and only in the GlOS that was started from a USB stick (says 3 elsewhere).
 #   disks    the disks GlOS could go on, as JSON. Never the stick itself, and nothing that is plugged in from outside.
-#   zones    time zones: name, country, the time there now, the code of the country, and where on earth it is
+#   zones    time zones: name, country, how far its clock is ahead of UTC, the code of the country, and where on earth it is
 #   check    reads the system on the stick once, to be sure it is whole. Says how far it is, then "whole" or "damaged".
 #   go       installs. The answers come in by stdin, one a line: name, tab, value. Says "at N", "doing WORDS", "note WORDS", "done",
 #            and with a locked disk "key NUMBERS", the recovery key.
 #            way "whole" erases the disk. Way "free" uses the largest free piece of it and touches nothing else, so Windows stays.
 #            Way "again" puts a new GlOS in the two parts of an old one, and touches nothing else either.
+#            Way "hand" takes out the parts named in "erase" (by the name of its own that each has), and puts GlOS into "bytes" of
+#            the free room that is there then, from byte "from" on. Every part that was not named stays exactly as it is.
 #   restart
 # Until "go" has looked at every answer, nothing is written anywhere.
 set -euo pipefail
@@ -63,6 +65,34 @@ holds() { # windows, other or nothing
 	elif [[ -n $kinds || $(lsblk -nro NAME "/dev/$1" | wc -l) -gt 1 ]]; then echo other
 	else echo nothing; fi
 }
+# The parts of a disk, and the first and the last byte there is room for one. Each part: number, first byte, size, kind of file
+# system, its name, the name in the table, its type, and the name of its own. Nothing when it cannot be divided by hand.
+HELPERS='c12a7328-f81f-11d2-ba4b-00a0c93ec93b|e3c9e316-0b5c-4db8-817d-f92df00215ae|de94bba4-06d1-4d40-a16a-bfd50179d6ac' # start-up, kept by Windows, repair of Windows
+split() { # the same for a disk that is empty: it gets a table when GlOS is installed
+	local first last block
+	block=$(blockdev --getss "/dev/$1")
+	if [[ -z $(ask "$1" PTTYPE) && $(holds "$1") == nothing ]]; then echo "$((1 << 20)) $(($(lsblk -dnbro SIZE "/dev/$1") - (1 << 20)))"; return; fi
+	[[ $(ask "$1" PTTYPE) == gpt ]] && sgdisk -v "/dev/$1" 2>/dev/null | grep '^No problems found' >/dev/null || return 1
+	read -r first last < <(sgdisk -p "/dev/$1" 2>/dev/null | sed -nE 's/^First usable sector is ([0-9]+), last usable sector is ([0-9]+)$/\1 \2/p')
+	[[ -n $first && -n $last ]] || return 1
+	echo "$((first * block)) $(((last + 1) * block))"
+	lsblk -bnro PARTN,NAME,SIZE,FSTYPE,LABEL,PARTLABEL,PARTTYPE,PARTUUID,TYPE "/dev/$1" | tr ' ' '\037' | while IFS=$'\037' read -r number node size kind label title type id what; do
+		[[ $what == part ]] || continue
+		printf '%s\037%s\037%s\037%s\037%s\037%s\037%s\037%s\n' "$number" "$(($(<"/sys/class/block/$node/start") * 512))" "$size" "$kind" "$(clean "$(printf %b "$label")")" "$(clean "$(printf %b "$title")")" "${type,,}" "${id,,}"
+	done
+}
+split_json() {
+	local list number from size kind label title type id comma=
+	list=$(split "$1") || { printf 'null'; return; }
+	read -r from size <<<"${list%%$'\n'*}"
+	printf '{"from":%s,"to":%s,"parts":[' "$from" "$size"
+	while IFS=$'\037' read -r number from size kind label title type id; do
+		[[ -n $from ]] || continue
+		printf '%s{"id":"%s","from":%s,"size":%s,"kind":"%s","label":"%s","title":"%s","helper":%s}' "$comma" "$id" "$from" "$size" "$kind" "$label" "$title" "$([[ $type =~ ^($HELPERS)$ ]] && echo true || echo false)"
+		comma=,
+	done < <(tail -n +2 <<<"$list")
+	printf ']}'
+}
 any_windows() { local name; for name in $(lsblk -dnro NAME); do ! usable "$name" || [[ $(holds "$name") != windows ]] || return 0; done; return 1; }
 
 disks() {
@@ -75,7 +105,7 @@ disks() {
 		first=0
 		read -r _ _ free < <(gap "$name") || free=0
 		read -r _ _ glos < <(old "$name") || glos=0
-		printf '{"disk":"%s","mark":"%s","name":"%s","size":%s,"free":%s,"glos":%s,"volumes":%s,"holds":"%s"}' "$name" "$(mark "$name")" "$(clean "$(ask "$name" MODEL)")" "$(lsblk -dnbro SIZE "/dev/$name")" "$free" "$glos" "$(lsblk -nro PARTLABEL "/dev/$name" | grep -c '^GlOS-[D-Z]$' || true)" "$(holds "$name")"
+		printf '{"disk":"%s","mark":"%s","name":"%s","size":%s,"free":%s,"glos":%s,"volumes":%s,"holds":"%s","split":%s}' "$name" "$(mark "$name")" "$(clean "$(ask "$name" MODEL)")" "$(lsblk -dnbro SIZE "/dev/$name")" "$free" "$glos" "$(lsblk -nro PARTLABEL "/dev/$name" | grep -c '^GlOS-[D-Z]$' || true)" "$(holds "$name")" "$(split_json "$name")"
 	done
 	echo ']'
 }
@@ -87,7 +117,7 @@ zones() {
 		[[ $code != '#'* && -z ${seen[$zone]:-} ]] || continue
 		seen[$zone]=1
 		export TZ=$zone
-		printf '%s\t%s\t%(%H:%M)T\t%s\t%s\n' "$zone" "${land[${code%%,*}]}" -1 "${code%%,*}" "$place"
+		printf '%s\t%s\t%(%z)T\t%s\t%s\n' "$zone" "${land[${code%%,*}]}" -1 "${code%%,*}" "$place"
 	done < <(cat /usr/share/zoneinfo/zone1970.tab /usr/share/zoneinfo/zone.tab) # the second has more cities, sharing a clock with one above
 }
 
@@ -123,30 +153,73 @@ erase_all() { # and divides the disk
 	sgdisk -n1:0:+2G -t1:ef00 -c1:GlOS-start -u1:$id_boot -n2:0:0 -t2:8304 -c2:GlOS -u2:$id_system "/dev/$name"
 }
 beside() { # two new parts in the largest free piece. Every other part stays exactly as it is.
-	local before first last n cut
-	before=$(parts "$name")
+	local first last
 	read -r first last _ < <(gap "$name") || { echo "no free piece"; return 1; }
+	place "$first" "$last"
+}
+place() { # first and last block, then the parts that go. In one step: the disk has either the old table or the new one.
+	local before first=$1 last=$2 n cut id take=() gone='^$'
+	shift 2
+	before=$(parts "$name")
+	for id; do
+		n=$(sfdisk -d "/dev/$name" | grep -i "uuid=$id" | sed -E 's/^[^ ]*[^0-9]([0-9]+) :.*/\1/')
+		[[ $n =~ ^[0-9]+$ && $(known "$(part "$name" "$n")") == "$id" ]] || { echo "no part $id"; return 1; }
+		take+=(-d "$n") gone+="|$id"
+	done
+	stays=$(grep -viE "$gone" <<<"$before" || true)
 	for ((n = 1; n < 128; n++)); do
-		! grep -q "^$(part "$name" "$n") " <<<"$before" || continue
+		! grep -q "^$(part "$name" "$n") " <<<"$stays" || continue
 		if [[ -z $n_boot ]]; then n_boot=$n; else n_system=$n; break; fi
 	done
 	[[ -n $n_boot && -n $n_system ]] || return 1
 	# The small one goes last. Without GlOS, the room is then right behind Windows, which can take it back.
 	cut=$(((last + 1 - 2 * 1024 ** 3 / $(blockdev --getss "/dev/$name")) / 2048 * 2048))
+	rm -f /run/glos-table
 	sgdisk "--backup=/run/glos-table" "/dev/$name" || return 1
 	made=yes
-	sgdisk -n "$n_boot:$cut:$last" -t "$n_boot:ef00" -c "$n_boot:GlOS-start" -u "$n_boot:$id_boot" \
+	sgdisk "${take[@]}" -n "$n_boot:$cut:$last" -t "$n_boot:ef00" -c "$n_boot:GlOS-start" -u "$n_boot:$id_boot" \
 		-n "$n_system:$first:$((cut - 1))" -t "$n_system:8304" -c "$n_system:GlOS" -u "$n_system:$id_system" "/dev/$name" || return 1
-	# Every part that was there is still there, to the letter, and there are two more.
-	[[ $(parts "$name" | grep -viE "$id_boot|$id_system") == "$before" && $(parts "$name" | wc -l) == $(($(wc -l <<<"$before") + 2)) ]] || { echo "the other parts changed"; return 1; }
+	# Every other part is still there, to the letter, and there are two more.
+	[[ $(parts "$name" | grep -viE "$id_boot|$id_system") == "$stays" && $(parts "$name" | wc -l) == $(($(grep -c . <<<"$stays" || true) + 2)) ]] || { echo "the other parts changed"; return 1; }
+}
+by_hand() { # only after hand_fits
+	local block
+	block=$(blockdev --getss "/dev/$name")
+	if [[ -z $(ask "$name" PTTYPE) ]]; then sgdisk -o "/dev/$name" || return 1; fi
+	# shellcheck disable=SC2086
+	place $((${a[from]} / block)) $(((${a[from]} + ${a[bytes]}) / block - 1)) ${a[erase]:-} || return 1
+	[[ -z ${a[erase]:-} ]] || erased=yes
+}
+hand_fits() { # may it be done like this? Says what is wrong.
+	local list first last number from size kind label title type id end keeps=0 helper=0 named=0
+	list=$(split "$name") || { echo "This disk cannot be divided by hand"; return 1; }
+	[[ ${a[from]:-} =~ ^[0-9]{1,16}$ && ${a[bytes]:-} =~ ^[0-9]{1,16}$ && ${a[erase]:-} =~ ^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}( |$))*$ ]] || { echo "Choose how large GlOS gets"; return 1; }
+	((a[bytes] >= LEAST)) || { echo "GlOS needs at least 30 GB"; return 1; }
+	read -r first last <<<"${list%%$'\n'*}"
+	end=$((a[from] + a[bytes]))
+	((a[from] % (1 << 20) == 0 && a[from] >= first && end <= last)) || { echo "GlOS does not fit there"; return 1; }
+	while IFS=$'\037' read -r number from size kind label title type id; do
+		[[ -n $from ]] || continue
+		if [[ -n $id && " ${a[erase]:-} " == *" $id "* ]]; then
+			named=$((named + 1))
+			[[ ! $type =~ ^($HELPERS)$ || $title == GlOS-start ]] || helper=1
+			continue
+		fi
+		((from >= end || from + size <= a[from])) || { echo "GlOS does not fit there"; return 1; }
+		[[ $title != GlOS && $title != GlOS-start ]] || { echo "There is a GlOS on that disk. Erase it, or replace it."; return 1; }
+		[[ $type =~ ^($HELPERS)$ ]] || keeps=1
+	done < <(tail -n +2 <<<"$list")
+	((named == $(wc -w <<<"${a[erase]:-}"))) || { echo "The disks have changed since you chose one"; return 1; }
+	((!helper || !keeps)) || { echo "What stays on the disk needs the small parts to start"; return 1; }
 }
 over() { # the two parts of the old GlOS, as they are
 	read -r n_boot n_system _ < <(old "$name") || { echo "no old GlOS"; return 1; }
 	id_boot=$(known "$(part "$name" "$n_boot")") id_system=$(known "$(part "$name" "$n_system")")
 	erased=yes
 }
-unmake() { # takes our two parts out again, and only ours
+unmake() { # takes our two parts out again, and only ours. Nothing was written yet: then the old table comes back as it was.
 	local n
+	if [[ $way == hand && $erased == no && -s /run/glos-table ]]; then sgdisk "--load-backup=/run/glos-table" "/dev/$name"; partprobe "/dev/$name" || true; return; fi
 	for n in "$n_boot $id_boot" "$n_system $id_system"; do
 		sgdisk -i "${n% *}" "/dev/$name" | grep -i "unique GUID: ${n#* }" >/dev/null || continue
 		sgdisk -d "${n% *}" "/dev/$name"
@@ -155,18 +228,19 @@ unmake() { # takes our two parts out again, and only ours
 }
 
 go() {
-	local key value way part_boot part_system on dir
+	local key value part_boot part_system on dir
 	# Not local: when something fails, bash has thrown the local ones away before the trap below cleans up with these.
-	name= n_boot= n_system= id_boot= id_system= made=no erased=no
-	declare -A a=()
+	name= way= n_boot= n_system= id_boot= id_system= made=no erased=no stays=
+	declare -gA a=()
 	while IFS=$'\t' read -r key value; do a[$key]=$value; done
 	# ---- Every answer is looked at before anything is touched.
 	name=${a[disk]:-}
 	usable "$name" || fail "That disk is not there any more"
 	[[ $(mark "$name") == "${a[mark]:-}" ]] || fail "The disks have changed since you chose one"
 	way=${a[way]:-}
-	[[ $way =~ ^(whole|free|again)$ ]] || fail "Choose where GlOS should go"
+	[[ $way =~ ^(whole|free|again|hand)$ ]] || fail "Choose where GlOS should go"
 	[[ $way != again || -n $(old "$name") ]] || fail "The old GlOS is not on that disk any more"
+	[[ $way != hand ]] || value=$(hand_fits) || fail "${value:-This disk cannot be divided like that}"
 	[[ $way != free || -n $(gap "$name") ]] || fail "There is not enough free room on that disk any more"
 	[[ -e /run/glos-whole ]] || fail "The USB stick has not been checked"
 	[[ ${a[login]:-} =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || fail "That name cannot be used"
@@ -193,7 +267,7 @@ go() {
 
 	say "doing disk"; say "at 1"
 	id_boot=$(uuidgen) id_system=$(uuidgen)
-	case $way in whole) erase_all ;; free) beside ;; again) over ;; esac
+	case $way in whole) erase_all ;; free) beside ;; again) over ;; hand) by_hand ;; esac
 	partprobe "/dev/$name" || true
 	udevadm settle
 	part_boot=$(part "$name" "$n_boot") part_system=$(part "$name" "$n_system")

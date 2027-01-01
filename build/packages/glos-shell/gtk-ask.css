@@ -1,0 +1,45 @@
+/* GlOS: questions inside the windows of GNOME apps, as glass over the page they belong to. Both gtk-glass.css and gtk-lights.css bring it in. */
+dialog.alert dimming, dialog-host > dialog.alert dimming, floating-sheet > dimming { background-color: rgba(0,16,40,.30); }
+dialog.alert sheet {
+	border-radius: 24px;
+	background-color: rgba(240,248,254,.58);
+	background-image: linear-gradient(to bottom, rgba(255,255,255,.62), rgba(255,255,255,.14) 42%, rgba(255,255,255,.26));
+	backdrop-filter: blur(18px) saturate(1.5);
+	box-shadow: inset 0 0 0 1px rgba(255,255,255,.75), inset 0 1.5px 0 rgba(255,255,255,.95), 0 0 0 1px rgba(0,30,70,.14), 0 14px 40px rgba(0,24,70,.36);
+	color: #04203a;
+}
+dialog.alert sheet row, dialog.alert sheet list.boxed-list { background-color: rgba(255,255,255,.42); }
+dialog.alert .response-area { border-spacing: 8px; }
+dialog.alert .response-area button {
+	border-radius: 999px;
+	min-height: 24px;
+	background-image: linear-gradient(to bottom, rgba(255,255,255,.80), rgba(255,255,255,.44));
+	background-color: transparent;
+	box-shadow: inset 0 0 0 1px rgba(255,255,255,.7), 0 0 0 1px rgba(0,40,90,.10), 0 2px 4px rgba(0,30,80,.18);
+	color: #04203a;
+}
+dialog.alert .response-area button:hover { background-image: linear-gradient(to bottom, white, rgba(255,255,255,.66)); }
+dialog.alert .response-area button:active { background-image: linear-gradient(to bottom, rgba(214,234,248,.9), rgba(214,234,248,.7)); }
+dialog.alert .response-area button.destructive-action { color: #b3141b; }
+dialog.alert .response-area button.suggested-action {
+	color: white;
+	background-image: linear-gradient(to bottom, #2f8fe0, #1470c4 49%, #0a5fb0 51%, #1c80d2);
+	box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 0 0 1px rgba(255,255,255,.22), 0 2px 5px rgba(0,40,110,.32);
+}
+dialog.alert .response-area button.suggested-action:hover { background-image: linear-gradient(to bottom, #46a1ec, #1c7ed4 49%, #1068bd 51%, #2a8fe0); }
+@media (prefers-color-scheme: dark) {
+	dialog.alert sheet {
+		background-color: rgba(18,22,29,.62);
+		background-image: linear-gradient(to bottom, rgba(255,255,255,.14), rgba(255,255,255,.03) 42%, rgba(255,255,255,.07));
+		box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), inset 0 1.5px 0 rgba(255,255,255,.34), 0 0 0 1px rgba(0,0,0,.4), 0 14px 40px rgba(0,0,0,.5);
+		color: white;
+	}
+	dialog.alert sheet row, dialog.alert sheet list.boxed-list { background-color: rgba(255,255,255,.08); }
+	dialog.alert .response-area button {
+		background-image: linear-gradient(to bottom, rgba(255,255,255,.20), rgba(255,255,255,.11));
+		box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), 0 2px 4px rgba(0,0,0,.3);
+		color: white;
+	}
+	dialog.alert .response-area button:hover { background-image: linear-gradient(to bottom, rgba(255,255,255,.30), rgba(255,255,255,.18)); }
+	dialog.alert .response-area button.destructive-action { color: #ff9a94; }
+}

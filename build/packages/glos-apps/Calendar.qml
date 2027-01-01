@@ -17,6 +17,7 @@ AppWindow {
     readonly property var lands: Diary.countries()
     readonly property string land: Settings.all.calendarCountry || Diary.countryHere()
     Binding { target: Diary; property: "country"; value: Settings.all.calendarCountry ?? "" }
+    Binding { target: Diary; property: "twelve"; value: When.twelve }
     function pickLand(): void { menu.show(lands.map(c => ({ name: c.name, tick: c.code === land, go: () => Settings.set("calendarCountry", c.code === Diary.countryHere() ? "" : c.code) })), width - 266, 47) }
     readonly property bool sunday: Settings.all.calendarSunday ?? false
     paneLeft: thin ? 56 : 190 + Math.round(Math.max(0, Math.min(60, (width - 1000) * 0.15))) // whole names in a large window
@@ -53,7 +54,7 @@ AppWindow {
     function near(n: int): string { const p = Diary.parts(n); return n === today ? "Today" : n === today + 1 ? "Tomorrow" : n > today && n < today + 7 ? dayNames[p.w] : p.d + " " + monthNames[p.m - 1] }
     function count(n: int): string { const c = seen(n, n).length; return c === 0 ? "Nothing planned" : c === 1 ? "1 event" : c + " events" }
 
-    readonly property var draft: field.text.trim() ? Diary.read(field.text, at) : null
+    readonly property var draft: { version; return field.text.trim() ? Diary.read(field.text, at) : null }
     readonly property string draftKind: draft ? kind || draft.kind : ""
     readonly property var picked: { version; if (!pick) return null; if (pick.startsWith("holiday@")) { const n = parseInt(pick.slice(8)); const h = Diary.between(n, n).find(e => e.key === pick); return h ? Object.assign({ when: full(n) + ", all day" }, h) : null } const a = Diary.about(pick); return a.key ? a : null }
     readonly property int mark: draft ? draft.from : at

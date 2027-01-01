@@ -1,7 +1,7 @@
 import QtQuick
 import GlOS
 
-// A long list to pick one thing from, with a field that finds it. 'rows' are { value, name, note }.
+// A long list to pick one thing from, with a field that finds it. 'rows' are { value, name, note }, and 'ahead' for a clock that goes.
 Column {
     id: picker
     property string title
@@ -46,7 +46,7 @@ Column {
                 onUsed: picker.picked(modelData.value)
                 InstallCard { anchors.fill: parent; radius: 10; visible: row.on || row.lit; on: row.on }
                 PageText { x: 11; width: parent.width - note.width - 30; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.NoWrap; elide: Text.ElideRight; size: 14; text: row.name }
-                PageText { id: note; anchors { right: parent.right; rightMargin: 11; verticalCenter: parent.verticalCenter } width: Math.min(implicitWidth, 150); wrapMode: Text.NoWrap; elide: Text.ElideRight; faint: true; text: row.modelData.note }
+                PageText { id: note; anchors { right: parent.right; rightMargin: 11; verticalCenter: parent.verticalCenter } width: Math.min(implicitWidth, 150); wrapMode: Text.NoWrap; elide: Text.ElideRight; faint: true; text: row.modelData.note + (row.modelData.ahead ? ", " + Plan.timeIn(row.modelData.ahead) : "") }
             }
         }
         ScrollMark { view: list }

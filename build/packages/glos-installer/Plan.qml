@@ -14,7 +14,8 @@ Singleton {
     property int step: 0
     property int far: 0
     function go(to: int): void { step = to; far = Math.max(far, to) }
-    readonly property bool ready: step === 1 ? zone !== "" : step === 2 ? disk !== null && way !== "" : step === 3 ? person.trim() !== "" && host !== "" && password.length >= least : step === 5 ? stick === "whole" && zone !== "" && disk !== null && way !== "" && password.length >= least : true
+    readonly property bool ready: step === 1 ? zone !== "" : step === 2 ? place : step === 3 ? person.trim() !== "" && host !== "" && password.length >= least : step === 5 ? stick === "whole" && zone !== "" && place && password.length >= least : true
+    readonly property bool place: disk !== null && way !== "" && (way !== "hand" || hand.bytes > 0 && !hand.twice)
 
     // A stand-in can be named to try the window without touching a disk.
     readonly property var helper: Quickshell.env("GLOS_HELPER") ? [Quickshell.env("GLOS_HELPER")] : ["sudo", "-n", "/usr/lib/glos/glos-install"]
@@ -23,10 +24,17 @@ Singleton {
     readonly property string keyboard: Settings.all.keyboard || "us"
     property var boards: []
     property string zone: ""
-    property var zones: [] // { value, name, land, note, code, lat, lon }
+    property var zones: [] // { value, name, land, ahead, code, lat, lon }
     function angle(place: string, part: int): real { // "+5130-00007" or "+404251-0740023": degrees, minutes and maybe seconds
         const s = (place ?? "").match(/[+-]\d+/g)?.[part] ?? "+0", n = s.slice(1), d = n.length - (n.length > 5 ? 4 : 2);
         return (s[0] === "-" ? -1 : 1) * (Number(n.slice(0, d)) + Number(n.slice(d, d + 2)) / 60);
+    }
+    SystemClock { id: clock; precision: SystemClock.Minutes }
+    function timeIn(ahead: string): string { // "+0530": the time there, now
+        const m = (ahead ?? "").match(/^([+-])(\d\d)(\d\d)$/), tick = clock.minutes;
+        if (!m) return "";
+        const d = new Date(Date.now() + (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60000), two = n => String(n).padStart(2, "0");
+        return two(d.getUTCHours()) + ":" + two(d.getUTCMinutes());
     }
     readonly property string town: zone.split("/").pop().replace(/_/g, " ")
     Process {
@@ -37,28 +45,70 @@ Singleton {
     Process {
         running: true
         command: [...plan.helper, "zones"]
-        stdout: StdioCollector { onStreamFinished: plan.zones = text.split("\n").filter(l => l).map(l => l.split("\t")).map(l => ({ value: l[0], name: l[0].split("/").pop().replace(/_/g, " "), land: l[1], note: l[1] + ", " + l[2], code: l[3] ?? "", lat: angle(l[4], 0), lon: angle(l[4], 1) })).sort((a, b) => a.name.localeCompare(b.name)) }
+        stdout: StdioCollector { onStreamFinished: plan.zones = text.split("\n").filter(l => l).map(l => l.split("\t")).map(l => ({ value: l[0], name: l[0].split("/").pop().replace(/_/g, " "), land: l[1], note: l[1], ahead: l[2], code: l[3] ?? "", lat: angle(l[4], 0), lon: angle(l[4], 1) })).sort((a, b) => a.name.localeCompare(b.name)) }
     }
 
     // ---- Disk
     property var disks: []
     property bool looked: false
     property bool away: false // opened in a GlOS that was not started from the stick: it can be looked at, not used
-    property var disk: null // { disk, mark, name, size, free, holds }
-    property string way: "" // free: next to what is there. again: in place of the GlOS that is there. whole: everything on the disk goes. Empty until somebody chooses, when something would have to be erased
+    property var disk: null // { disk, mark, name, size, free, glos, volumes, holds, split }
+    property string way: "" // free: next to what is there. again: in place of the GlOS that is there. whole: everything on the disk goes. hand: see below. Empty until somebody chooses, when something would have to be erased
     readonly property bool windows: disk?.holds === "windows"
     readonly property bool again: (disk?.glos ?? 0) > 0 // there is a GlOS already
     readonly property bool fits: (disk?.free ?? 0) > 0 // the largest free piece, when it is large enough
     // Read from the disk itself: 'windows' and 'fits' may still speak of the disk before when this runs.
     onDiskChanged: {
         const room = (disk?.free ?? 0) > 0 && !((disk?.glos ?? 0) > 0);
+        if (disk?.mark !== wayOf) { gone = []; spot = -1; want = 0; }
         if (disk && disk.mark === wayOf && way !== "" && (way !== "free" || room)) return;
         wayOf = disk?.mark ?? "";
         way = !disk ? "" : disk.holds === "nothing" ? "whole" : room ? "free" : "";
     }
     property string wayOf: ""
-    function gb(size: real): string { return size >= 1e12 ? (size / 1e12).toFixed(1).replace(/\.0$/, "") + " TB" : Math.round(size / 1e9) + " GB" }
-    readonly property string loss: !disk ? "" : way === "free" ? (windows ? "Windows and your files stay as they are." : "What is on this disk stays as it is.") : way === "again" ? "The GlOS that is there now will be erased, with its files." + (windows && disk.volumes ? " Windows and your other volumes stay as they are." : windows ? " Windows stays as it is." : disk.volumes ? " Your other volumes stay as they are." : "") : disk.holds === "windows" ? "Windows and everything else on this disk will be erased." : disk.holds === "other" ? "Everything on this disk will be erased." : "This disk is empty."
+    function gb(size: real): string { return size >= 1e12 ? (size / 1e12).toFixed(1).replace(/\.0$/, "") + " TB" : size >= 995e6 ? Math.round(size / 1e9) + " GB" : Math.round(size / 1e6) + " MB" }
+    readonly property string loss: !disk ? "" : way === "free" ? (windows ? "Windows and your files stay as they are." : "What is on this disk stays as it is.") : way === "hand" ? (hand.erased ? hand.erased + " will be erased. " + (hand.stays.length ? "Everything else stays as it is." : "Nothing else is on this disk.") : "What is on this disk stays as it is.") : way === "again" ? "The GlOS that is there now will be erased, with its files." + (windows && disk.volumes ? " Windows and your other volumes stay as they are." : windows ? " Windows stays as it is." : disk.volumes ? " Your other volumes stay as they are." : "") : disk.holds === "windows" ? "Windows and everything else on this disk will be erased." : disk.holds === "other" ? "Everything on this disk will be erased." : "This disk is empty."
+
+    // ---- Dividing by hand: the parts that go, the free room that GlOS goes into, and how much of it
+    property var gone: [] // by the name of its own that each part has
+    property real spot: -1 // where that room begins; -1 is the largest
+    property real want: 0 // 0 is all of it
+    readonly property real leastRoom: 30e9
+    function called(p: var): string {
+        if (p.title === "GlOS") return "GlOS";
+        if (/^GlOS-[D-Z]$/.test(p.title)) return "Volume " + p.title.slice(5) + ":";
+        if (p.helper) return /recovery/i.test(p.title + p.label) ? "Recovery" : /reserved/i.test(p.title) ? "Reserved by Windows" : "Start-up files";
+        const own = p.label || (/^(basic data partition|linux filesystem)?$/i.test(p.title) ? "" : p.title);
+        return p.kind === "ntfs" || p.kind === "BitLocker" ? "Windows drive" + (own ? " \u201c" + own + "\u201d" : "") : own || (p.kind === "swap" ? "Linux swap" : /^(ext|btrfs|xfs|f2fs|crypto|LVM)/.test(p.kind) ? "Linux drive" : "Drive without a name");
+    }
+    readonly property var hand: {
+        const none = { rows: [], stays: [], rooms: [], room: null, bytes: 0, left: 0, erased: "", twice: false }, split = disk?.split;
+        if (!split) return none;
+        const MB = 1048576, parts = [...split.parts].sort((a, b) => a.from - b.from), old = parts.find(p => p.title === "GlOS-start"); // belongs to the GlOS part, so it goes and stays with it
+        const off = p => gone.includes(p.id), stays = parts.filter(p => !off(p)), needed = stays.some(p => !p.helper);
+        const rooms = [];
+        let at = Math.ceil(split.from / MB) * MB;
+        for (const p of [...stays, { from: split.to, size: 0 }]) {
+            const end = Math.floor(p.from / MB) * MB;
+            if (end - at >= leastRoom) rooms.push({ from: at, size: end - at });
+            at = Math.max(at, Math.ceil((p.from + p.size) / MB) * MB);
+        }
+        const room = rooms.find(r => r.from === spot) ?? rooms.reduce((best, r) => !best || r.size > best.size ? r : best, null);
+        const bytes = !room ? 0 : want > 0 && want < room.size ? Math.max(leastRoom, want) : room.size, whole = Math.min(room?.size ?? 0, Math.ceil(bytes / MB) * MB);
+        return {
+            rows: parts.filter(p => p !== old || !parts.some(q => q.title === "GlOS")).map(p => ({ id: p.id, name: called(p), size: p.size, gone: off(p), needed: p.helper && p !== old && needed, with: p.title === "GlOS" && old ? [p.id, old.id] : [p.id], helper: p.helper })),
+            stays: stays, rooms: rooms, room: room, bytes: whole, left: rooms.reduce((n, r) => n + r.size, 0) - whole,
+            erased: parts.filter(p => off(p) && !p.helper).map(p => called(p) + " (" + gb(p.size) + ")").join(" and ") || (parts.some(off) ? "The small parts" : ""),
+            twice: stays.some(p => p.title === "GlOS" || p.title === "GlOS-start")
+        };
+    }
+    function size(bytes: real): void { const all = hand.room?.size ?? 0; want = bytes >= all - 5e8 ? all : Math.max(leastRoom, Math.round(bytes / 1e9) * 1e9) } // whole gigabytes, or all of it
+    function flip(row: var): void {
+        const kept = gone.filter(id => !row.with.includes(id));
+        // What comes back may need the small parts to start, so they come back with it.
+        gone = !row.gone ? [...kept, ...row.with] : row.helper ? kept : kept.filter(id => !disk.split.parts.some(p => p.id === id && p.helper && p.title !== "GlOS-start"));
+        want = 0;
+    }
     function look(): void { list.running = true }
     Process {
         id: list
@@ -124,6 +174,7 @@ Singleton {
         onStarted: {
             const all = { disk: plan.disk.disk, mark: plan.disk.mark, way: plan.way, login: plan.login, name: plan.person.trim(), host: plan.host, password: plan.password, lock: plan.lock ? "yes" : "no", zone: plan.zone, keyboard: plan.keyboard,
                 glass: Look.glass, night: String(Settings.all.night ?? false), sun: String(Settings.all.followSun ?? false), face: plan.hue };
+            if (plan.way === "hand") Object.assign(all, { from: plan.hand.room.from + plan.hand.room.size - plan.hand.bytes, bytes: plan.hand.bytes, erase: plan.gone.join(" ") });
             write(Object.entries(all).map(([k, v]) => k + "\t" + v + "\n").join(""));
             stdinEnabled = false;
         }

@@ -7,6 +7,11 @@
 
 using namespace Qt::StringLiterals;
 namespace Days {
+bool twelve = false;
+QString hour(int m) {
+    const int h = m / 60 % 24;
+    return twelve ? u"%1:%2 %3"_s.arg((h + 11) % 12 + 1).arg(m % 60, 2, 10, QChar(u'0')).arg(h < 12 ? u"AM"_s : u"PM"_s) : u"%1:%2"_s.arg(h, 2, 10, QChar(u'0')).arg(m % 60, 2, 10, QChar(u'0'));
+}
 static const QStringList DAY{u"monday"_s, u"tuesday"_s, u"wednesday"_s, u"thursday"_s, u"friday"_s, u"saturday"_s, u"sunday"_s};
 static const QStringList MONTH{u"January"_s, u"February"_s, u"March"_s, u"April"_s, u"May"_s, u"June"_s, u"July"_s, u"August"_s, u"September"_s, u"October"_s, u"November"_s, u"December"_s};
 static const QStringList CODE{u"MO"_s, u"TU"_s, u"WE"_s, u"TH"_s, u"FR"_s, u"SA"_s, u"SU"_s};
@@ -368,7 +373,6 @@ Draft read(const QString &text, QDate today, QDate chosen, const QTimeZone &here
 
 // ---- Back to plain words
 static QString date(QDate d) { return QString::number(d.day()) + u' ' + MONTH[d.month() - 1] + u' ' + QString::number(d.year()); }
-static QString hour(int m) { return u"%1:%2"_s.arg(m / 60 % 24, 2, 10, QChar(u'0')).arg(m % 60, 2, 10, QChar(u'0')); }
 QString repeats(const Rule &r, QDate from) {
     if (!r.odd.isEmpty()) return u"repeats in its own way"_s;
     if (!r.every) return {};

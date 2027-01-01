@@ -88,13 +88,18 @@ function glos_glass(glass, time, strength, bend)
         brightness = night and (black and 0.55 or 0.72) or nil, saturation = night and not black and 0.95 or nil,
         adaptive_contrast = 3.3, adaptive_ceiling = 0.7, adaptive_spread = 40 })
 
-    local function big(name, edge, bend, softness)
-        plain(name, {
+    local function big(name, edge, bend, softness, more)
+        local values = {
             blur_strength = 0.34 * (0.4 + k * k * 15) / 2.8 * (softness or 1), edge_thickness_px = edge, bend_in = bend, chromatic_aberration = 1,
             saturation = black and 0.5 or 1.35, brightness = black and 0.66 or 1,
-        })
+        }
+        for key, v in pairs(more or {}) do values[key] = v end
+        plain(name, values)
     end
-    big("glos-window", 42, 80)
+    -- By day, dark words lie on the windows. Where something black is behind one, and only there, the glass turns lighter.
+    big("glos-window", 42, 80, 1, not night and not black and {
+        adaptive_mode = "local", adaptive_spread = 90, adaptive_contrast = 4.5, adaptive_ceiling = 0.6, text_color = 0x04203aff, adaptive_color = 0xf4faffff,
+    } or nil)
     big("glos-gadget-clock", 50, 75)
     big("glos-gadget-weather", 42, 65)
     big("glos-gadget-folder", 46, 85, 0.35) -- the clearest: only pictures lie on it

@@ -24,6 +24,11 @@ AppWindow {
                 [{ name: "Cancel" }, { name: "Install", blue: true, go: () => Plan.install() }]);
             return;
         }
+        if (Plan.way === "hand") {
+            sure.show(Plan.hand.erased ? "Erase what you chose and install GlOS?" : "Install GlOS in the free space?", "GlOS gets " + Plan.gb(Plan.hand.bytes) + ". " + Plan.loss + (Plan.hand.erased ? " This cannot be undone." : ""),
+                [{ name: "Cancel" }, { name: Plan.hand.erased ? "Erase and install" : "Install", blue: true, go: () => Plan.install() }]);
+            return;
+        }
         if (Plan.way === "again") {
             sure.show("Erase the old GlOS and install the new one?", Plan.loss, [{ name: "Cancel" }, { name: "Erase and install", blue: true, go: () => Plan.install() }]);
             return;
@@ -31,13 +36,24 @@ AppWindow {
         sure.show("Erase this disk and install GlOS?", (Plan.disk.name || "The disk") + ", " + Plan.gb(Plan.disk.size) + ". " + Plan.loss + " This cannot be undone.",
             [{ name: "Cancel" }, { name: "Erase and install", blue: true, go: () => Plan.install() }]);
     }
-    function back(): void { if (running) return; if (Plan.step > 0) Plan.step -= 1; else Plan.at = "hello" }
+    function back(): void { if (running) return; if (Plan.step === 2 && Plan.way === "hand") { Plan.way = ""; return; } if (Plan.step > 0) Plan.step -= 1; else Plan.at = "hello" }
     readonly property bool frameReady: !sure.open
     function settle(): void { if (running) return; if (page.item?.start) page.item.start.forceActiveFocus(); else { onward.focus = false; onward.forceActiveFocus(); } } // so Enter alone goes on. A button that was off keeps a dead focus, so it lets go first
     onVisibleChanged: if (visible) Qt.callLater(settle)
     Shortcut { sequences: [StandardKey.Back]; onActivated: win.back() }
 
-    frame: [
+    frame: [ // in the order of the Tab key: what leads on comes right after the page
+        GlassButton {
+            id: onward
+            visible: !win.running
+            x: win.width - 12 - width; y: win.height - 48
+            width: Math.max(96, implicitWidth); height: 38
+            blue: true
+            enabled: Plan.ready
+            onEnabledChanged: if (enabled && Plan.step === 5) Qt.callLater(win.settle) // the stick has just been checked
+            name: Plan.step === 5 ? "Install" : Plan.step === 0 && !Machine.online ? "Skip" : "Next"
+            onUsed: win.next()
+        },
         BackButton { x: 12; y: 10; enabled: !win.running; opacity: enabled ? 1 : 0.45; onUsed: win.back() },
         GlassText { x: 57; y: 10; height: 34; size: 16; weight: Font.DemiBold; text: "Install GlOS" },
         Column {
@@ -70,17 +86,6 @@ AppWindow {
                 : Plan.step === 5 && Plan.stick === "" ? "Checking the USB stick, " + Plan.read + "% done"
                 : Plan.step === 5 && Machine.hasBattery && !Machine.charging ? "Plug in the charger first. Nothing has changed yet."
                 : "Nothing changes on your computer yet."
-        },
-        GlassButton {
-            id: onward
-            visible: !win.running
-            x: win.width - 12 - width; y: win.height - 48
-            width: Math.max(96, implicitWidth); height: 38
-            blue: true
-            enabled: Plan.ready
-            onEnabledChanged: if (enabled && Plan.step === 5) Qt.callLater(win.settle) // the stick has just been checked
-            name: Plan.step === 5 ? "Install" : Plan.step === 0 && !Machine.online ? "Skip" : "Next"
-            onUsed: win.next()
         }
     ]
 
@@ -96,7 +101,7 @@ AppWindow {
             fragmentShader: "qrc:/glos/cut.frag.qsb"
         }
         onLoaded: Qt.callLater(win.settle)
-        source: "Install" + (win.running ? "Run" : Plan.steps[Plan.step]) + ".qml"
+        source: "Install" + (win.running ? "Run" : Plan.step === 2 && Plan.way === "hand" && Plan.disk ? "Hand" : Plan.steps[Plan.step]) + ".qml"
     }
     Ask { id: sure; parent: win.contentItem; careful: true; clear: true }
 }

@@ -53,6 +53,7 @@ private slots:
     void thereAndBack() { // any event, as words and read again
         auto *g = QRandomGenerator::global();
         for (int i = 0; i < 3000; ++i) {
+            twelve = i % 2; // with both clocks
             Event e = any(g);
             e.name = e.name.replace(u'“', u' ').left(60);
             const QString w = words(e, HERE);
@@ -60,6 +61,7 @@ private slots:
             b.id = e.id; b.kind = e.kind;
             QVERIFY2(b == e, qPrintable(w + u"\n   was "_s + tell(e) + u"\n   got "_s + tell(b)));
         }
+        twelve = false;
     }
     void file() {
         auto *g = QRandomGenerator::global();

@@ -322,6 +322,7 @@ void Computer::look() {
                     const QString place = main ? u"/"_s : letter.isEmpty() ? places.value(0) : u"/mnt/"_s + letter;
                     const QStorageInfo s(place);
                     QString name = (lock ? within : o)["label"_L1].toString();
+                    if (name.isEmpty()) name = o["label"_L1].toString(); // still locked
                     if (main) name = u"GlOS"_s;
                     else if (name.isEmpty() && !away) name = fs == "ntfs"_L1 || fs == "BitLocker"_L1 ? u"Windows"_s : u"Disk"_s;
                     else if (name.isEmpty()) name = maker.isEmpty() ? u"USB stick"_s : maker;

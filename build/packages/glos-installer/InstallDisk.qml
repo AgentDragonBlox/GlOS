@@ -21,7 +21,7 @@ InstallPage {
                 Plan.again ? { way: "again", name: "Replace GlOS", help: "Erases only the GlOS that is there, with its files.", on: true } :
                     { way: "free", name: Plan.disk && !Plan.windows && Plan.disk.holds === "other" ? "Use the free space" : "Next to Windows", help: Plan.away ? "Start from the USB stick first." : !Plan.disk ? "Pick a disk first." : Plan.fits ? "Keeps what is there. You choose which one to start." : Plan.windows ? "Needs 30 GB that no part uses." : "Windows is not on this disk.", on: Plan.fits && Plan.disk?.holds !== "nothing" },
                 { way: "whole", name: "Use the whole disk", help: Plan.away ? "Start from the USB stick first." : !Plan.disk ? "Pick a disk first." : Plan.windows ? "Erases Windows and everything else on it." : "Erases everything that is on it now.", on: Plan.disk !== null },
-                { way: "", name: "Divide it by hand", help: "Not in this version yet.", on: false }
+                { way: "hand", name: "Divide it by hand", help: !Plan.disk ? "For those who know their disk." : Plan.disk.split ? "Choose what goes and how much GlOS gets." : "Not possible with the way this disk is divided.", on: !!Plan.disk?.split }
             ]
             Press {
                 id: way

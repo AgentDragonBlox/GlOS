@@ -13,6 +13,7 @@ Press {
         upper: button.blue ? "#1470c4" : high; lower: button.blue ? "#0a5fb0" : high; base: button.blue ? "#1c80d2" : high
         lit: Qt.vector3d(1, 0, 0.65); drop: Qt.vector3d(1, 4, button.blue ? 0.35 : 0.16)
     }
+    Rectangle { visible: button.activeFocus; anchors { fill: parent; margins: -4 } radius: height / 2; color: "transparent"; border { width: 2; color: "white" } } // the keyboard is here
     GlassText { id: text; visible: !button.blue; anchors.fill: parent; align: Text.AlignHCenter; weight: Font.DemiBold; text: button.name }
     Text { visible: button.blue; anchors.centerIn: parent; color: "white"; text: button.name; font { family: "Inter Variable"; pointSize: 9.75; weight: Font.DemiBold } }
 }

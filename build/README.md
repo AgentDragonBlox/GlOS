@@ -55,6 +55,7 @@ It is made inside the test machine, from packages that are already there. Copy `
 - The installer checks the whole stick before it offers to erase anything. It never offers the stick itself, nor anything plugged in from outside.
 - What an install did is in `/var/lib/glos/install.log` on the new computer.
 - The installer can use the largest free piece of a disk, the two parts of an older GlOS, or a whole disk. It picks the first by itself, but never something that erases. In a free piece it adds two parts, checks that all the others are the same as before, and takes its own two out again if anything goes wrong. Dividing by hand and locking the disk with a password are not there yet.
+- **Dividing by hand** (`InstallHand.qml`, way `hand`): people erase parts and set how much GlOS gets, always at the end of the free room. What starts or repairs Windows cannot be erased while a Windows stays. The window only asks; `glos-install` looks at every answer again and refuses what does not fit. If it fails before anything is written into the new parts, the old table comes back.
 
 ## How a computer starts GlOS
 
@@ -151,6 +152,7 @@ Files lists the drives of Windows and other systems inside the computer, next to
 
 - **Frame.** An app that leaves its frame to the desktop gets the glass strip with our buttons. When it fills the screen, the strip lies above the screen's edge, and comes down when the pointer rests at the top or a finger pulls there (`glos.top` in `windows.lua`, `lookHigh` in `glos.patch`).
 - **Apps with a top row of their own** (Firefox, GNOME apps) have our buttons in that row instead, and no strip. Firefox takes them from `firefox.css` and `firefox-glos.cfg`. GNOME apps take them from `gtk-glass.css` or `gtk-lights.css`, which `glos-looks` copies to `~/.config/gtk-4.0/gtk.css`, unless somebody has made a file of their own there. Apps from Flathub cannot see that file and show GNOME's own buttons.
+- **Questions inside GNOME apps** are glass: `gtk-ask.css`, which both button files bring in. GTK blurs the page behind them itself, so this needs GTK 4.24 or newer.
 - **Shadows.** GNOME apps also draw a shadow, which would push their contents aside; they are told that they are maximised, so they leave it out (`checkOwn` in `glos.patch`).
 - **Colours, letters and icons.** `glos-looks` runs at the start and whenever day, night or the text size changes. It covers GNOME apps, Firefox and Qt apps. `44-glos.conf` picks Inter and JetBrains Mono. The icon theme GlOS has our folders and files, and Adwaita for the rest.
 - **Choosing files.** Apps ask the desktop for this, and `glos.portal` sends them to Files.

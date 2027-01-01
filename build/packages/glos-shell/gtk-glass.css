@@ -1,4 +1,5 @@
 /* GlOS: the window buttons of GNOME apps, in their own top row and as they are on the glass frame. glos-looks puts this in ~/.config/gtk-4.0. */
+@import url("file:///usr/share/glos/gtk-ask.css");
 windowcontrols.end:not(.empty) {
 	margin: 4px 4px 4px 6px;
 	padding: 2px;

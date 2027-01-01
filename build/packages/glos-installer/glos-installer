@@ -1,4 +1,7 @@
 #!/bin/sh
 # Opens the installer. With "hello" it starts with the welcome screen.
 [ "${1:-}" = hello ] && export GLOS_HELLO=1
-exec qs --no-duplicate -p /usr/share/glos/shell/installer.qml
+desk=/usr/share/glos/shell
+# An open window comes to the front instead of a second one.
+[ -n "${GLOS_HELPER:-}" ] || ! qs -p $desk/installer.qml ipc show >/dev/null 2>&1 || exec qs -p $desk ipc call desk front glos-installer
+exec qs --no-duplicate -p $desk/installer.qml

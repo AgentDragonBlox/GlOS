@@ -36,7 +36,7 @@ SetPage {
             onStreamFinished: {
                 const is = {};
                 for (const l of text.trim().split("\n")) { const [name, value] = l.split("="); is[name] = value; }
-                if (page.zone && page.zone !== is.Timezone) Quickshell.execDetached(["qs", "-p", "/usr/share/glos/shell", "ipc", "call", "desk", "moved"]);
+                if (page.zone && page.zone !== is.Timezone) page.tell();
                 page.zone = is.Timezone ?? ""; page.auto = is.NTP === "yes"; page.synced = is.NTPSynchronized === "yes";
                 Date.timeZoneUpdated();
                 tick.now = new Date();
@@ -44,12 +44,20 @@ SetPage {
         }
     }
     Timer { interval: 5000; repeat: true; running: page.visible; onTriggered: look.running = true }
-    Timer { id: tick; property date now: new Date(); interval: 1000; repeat: true; running: page.visible; onTriggered: now = new Date() }
+    Timer {
+        id: tick
+        property date now: new Date()
+        property date then: now
+        onNowChanged: { if (Math.abs(now - then) > 20000) page.tell(); then = now } // the clock was set
+        interval: 1000; repeat: true; running: page.visible
+        onTriggered: now = new Date()
+    }
     Process {
         id: work
         stderr: StdioCollector { id: said }
         onExited: code => { page.wrong = code === 0 || code === 126 || code === 127 ? "" : said.text.trim().split("\n").pop() || "That did not work."; if (code === 0) page.byHand = false; look.running = true; }
     }
+    function tell(): void { Quickshell.execDetached(["qs", "-p", "/usr/share/glos/shell", "ipc", "call", "desk", "moved"]) } // the clock in the taskbar looks only once a minute
     function move(to: string): void { if (!work.running && to !== zone) { zone = to; work.command = ["timedatectl", "--no-ask-password", "set-timezone", to]; work.running = true; } }
     function admin(...words): void { if (!work.running) { work.command = ["pkexec", "--disable-internal-agent", "/usr/lib/glos/glos-admin", "time", ...words]; work.running = true; } }
 
@@ -84,15 +92,20 @@ SetPage {
             help: page.wrong
             bad: true
             Field { id: day; visible: page.byHand; width: 118; onPage: true; path: ""; hint: "2027-01-31"; onAccepted: save.used() }
-            Field { id: hour; visible: page.byHand; width: 78; onPage: true; path: ""; hint: "14:05"; onAccepted: save.used() }
+            Field { id: hour; visible: page.byHand; width: When.twelve ? 96 : 78; onPage: true; path: ""; hint: When.twelve ? "2:05 PM" : "14:05"; onAccepted: save.used() }
             PageButton {
                 id: save
                 blue: page.byHand
                 name: page.byHand ? "Set" : "Change"
-                enabled: !page.byHand || /^\d{4}-\d\d?-\d\d?$/.test(day.text.trim()) && /^\d\d?:\d\d$/.test(hour.text.trim())
+                readonly property string clock: { // 2:05 PM is 14:05
+                    const m = /^(\d\d?):(\d\d) *(?:([ap])\.?m\.?)?$/i.exec(hour.text.trim());
+                    if (!m || m[3] && (m[1] < 1 || m[1] > 12)) return "";
+                    return (m[3] ? m[1] % 12 + (/p/i.test(m[3]) ? 12 : 0) : m[1]) + ":" + m[2];
+                }
+                enabled: !page.byHand || /^\d{4}-\d\d?-\d\d?$/.test(day.text.trim()) && clock !== ""
                 onUsed: {
-                    if (page.byHand) { page.admin("hand", day.text.trim(), hour.text.trim()); return; }
-                    day.text = Qt.formatDate(new Date(), "yyyy-MM-dd"); hour.text = Qt.formatTime(new Date(), "HH:mm");
+                    if (page.byHand) { page.admin("hand", day.text.trim(), clock); return; }
+                    day.text = Qt.formatDate(new Date(), "yyyy-MM-dd"); hour.text = When.time(new Date());
                     page.byHand = true;
                 }
             }

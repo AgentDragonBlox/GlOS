@@ -15,11 +15,14 @@ class Diary : public QObject {
     Q_PROPERTY(int today READ today NOTIFY clock)
     Q_PROPERTY(int minute READ minute NOTIFY clock)
     Q_PROPERTY(QString country MEMBER m_country NOTIFY changed) // whose holidays: "gb", or empty for the country the clock is set to
+    Q_PROPERTY(bool twelve READ twelve WRITE setTwelve NOTIFY changed) // 3:30 PM instead of 15:30
     Q_PROPERTY(QString trouble READ trouble NOTIFY changed) // why the last change could not be kept
 public:
     explicit Diary(QObject *parent = nullptr);
     int today() const { return m_today; }
     int minute() const { return m_minute; }
+    static bool twelve() { return Days::twelve; }
+    void setTwelve(bool on) { if (on != Days::twelve) { Days::twelve = on; emit changed(); } }
     QString trouble() const { return m_trouble; }
 
     Q_INVOKABLE static int day(int year, int month, int day); // months count from 1; day 0 is the last of the month before

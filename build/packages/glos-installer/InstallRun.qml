@@ -7,7 +7,7 @@ InstallPage {
     readonly property bool bad: Plan.wrong !== ""
     readonly property var jobs: [["disk", "Preparing the disk"], ["copy", "Copying GlOS"], ["you", "Setting up your account"], ["drivers", "Adding the drivers for this computer"], ["last", "Finishing"]]
     title: bad ? "GlOS was not installed" : "Installing GlOS"
-    sub: bad ? (Plan.erased ? (Plan.way === "again" ? "The old GlOS" : "The disk") + " was already erased. You can try again from here." : "Nothing on your computer was changed.") : (Plan.minutes ? "About " + Plan.minutes + (Plan.minutes === 1 ? " minute" : " minutes") + " left. " : "") + "You don\u2019t need to do anything."
+    sub: bad ? (Plan.erased ? (Plan.way === "again" ? "The old GlOS was" : Plan.way === "hand" ? "What you chose to erase was" : "The disk was") + " already erased. You can try again from here." : "Nothing on your computer was changed.") : (Plan.minutes ? "About " + Plan.minutes + (Plan.minutes === 1 ? " minute" : " minutes") + " left. " : "") + "You don\u2019t need to do anything."
 
     Column {
         visible: !page.bad

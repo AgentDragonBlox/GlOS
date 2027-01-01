@@ -101,7 +101,6 @@ QVariantList Diary::between(int from, int to) const {
     std::stable_sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) { const auto p = a.toMap(), q = b.toMap(); return std::pair(p[u"from"_s].toInt(), p[u"at"_s].toInt()) < std::pair(q[u"from"_s].toInt(), q[u"at"_s].toInt()); });
     return out;
 }
-static QString hour(int m) { return u"%1:%2"_s.arg(m / 60 % 24, 2, 10, QChar(u'0')).arg(m % 60, 2, 10, QChar(u'0')); }
 static QString named(QDate d, int year) { return QLocale(QLocale::English).toString(d, d.year() == year ? u"dddd d MMMM"_s : u"dddd d MMMM yyyy"_s); }
 static QString when(const Turn &t, const Event &e, int year, const QTimeZone &here) {
     QString s = t.at < 0 && t.last > t.first ? QLocale(QLocale::English).toString(t.first, u"d MMMM"_s) + u" to "_s + QLocale(QLocale::English).toString(t.last, t.last.year() == year ? u"d MMMM"_s : u"d MMMM yyyy"_s) : named(t.first, year);

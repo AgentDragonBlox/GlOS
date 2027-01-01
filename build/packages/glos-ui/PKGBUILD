@@ -2,7 +2,7 @@
 # the frosted panel that goes inside a window, and what types for the keyboard on the screen.
 
 pkgname=glos-ui
-pkgver=0.14.0
+pkgver=0.14.1
 pkgrel=1
 pkgdesc='GlOS glass pieces for Qt apps'
 arch=(x86_64)

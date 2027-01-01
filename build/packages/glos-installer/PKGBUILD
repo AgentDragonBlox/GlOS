@@ -1,7 +1,7 @@
 # Installs GlOS from a USB stick. Only the system on the stick has this package.
 
 pkgname=glos-installer
-pkgver=0.4.1
+pkgver=0.5.0
 pkgrel=1
 pkgdesc='The GlOS installer'
 arch=(any)
@@ -9,8 +9,8 @@ license=(GPL-3.0-or-later)
 depends=('glos-shell>=0.24.0' 'glos-ui>=0.12.0' bash sudo arch-install-scripts squashfs-tools gptfdisk parted dosfstools btrfs-progs efibootmgr util-linux tzdata)
 makedepends=(librsvg)
 options=(!debug)
-source=(installer.qml Plan.qml Install{Window,Card,Screen,Page,Dot,Tube,List,Net,Keys,Disk,You,Look,Check,Run}.qml glos-install glos-installer glos-installer.desktop name.svg mark.svg face-blue.svg)
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
+source=(installer.qml Plan.qml Install{Window,Card,Screen,Page,Dot,Tube,List,Net,Keys,Disk,Hand,You,Look,Check,Run}.qml glos-install glos-installer glos-installer.desktop name.svg mark.svg face-blue.svg)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
 
 package() {
 	# It lives next to the desktop because both work from the same parts.

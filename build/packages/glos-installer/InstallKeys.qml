@@ -4,7 +4,7 @@ import GlOS
 InstallPage {
     id: page
     title: "Keyboard and time zone"
-    sub: Plan.zone ? "It is " + (Plan.zones.find(z => z.value === Plan.zone)?.note.split(", ").pop() ?? "") + " in " + Plan.town + "." : "Click your country on the globe, or type a city."
+    sub: Plan.zone ? "It is " + Plan.timeIn(Plan.zones.find(z => z.value === Plan.zone)?.ahead ?? "") + " in " + Plan.town + "." : "Click your country on the globe, or type a city."
     InstallList {
         id: boards
         width: (parent.width - 20) / 2

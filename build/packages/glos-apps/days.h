@@ -41,6 +41,8 @@ bool happens(const Event &e, QDate day); // in its own time zone
 
 struct Draft { Event event; bool dated = false, timed = false; };
 Draft read(const QString &text, QDate today, QDate chosen, const QTimeZone &here, bool monthFirst = false);
+extern bool twelve; // 3:30 PM instead of 15:30
+QString hour(int minute); // since midnight
 QString words(const Event &e, const QTimeZone &here); // the other way round: read() gives the same event back
 QString repeats(const Rule &r, QDate from); // "every Monday until 3 March"
 QString zoneName(const QByteArray &zone); // "New York"

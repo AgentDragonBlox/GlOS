@@ -16,5 +16,6 @@ Press {
         ring: Qt.vector2d(0.8, 0.4)
         drop: Qt.vector3d(2, 6, 0.36)
     }
+    Rectangle { visible: button.activeFocus; anchors { fill: parent; margins: -4 } radius: height / 2; color: "transparent"; border { width: 2; color: "white" } } // the keyboard is here
     Glyph { anchors { centerIn: parent; horizontalCenterOffset: -0.5 } size: button.size; thick: button.thick; path: button.path }
 }
