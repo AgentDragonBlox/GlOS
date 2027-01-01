@@ -36,7 +36,7 @@ SetPage {
         SetRow { name: "Play sounds"; Flip { name: "Play sounds"; on: Sounds.on; onUsed: Settings.set("sounds", !on) } }
         Repeater {
             model: [["sign-in", "Signing in"], ["leave", "Signing out and turning off"], ["message", "Messages"], ["important", "Important messages"], ["remind", "Calendar reminders"], ["battery", "Low battery"],
-                ["plug", "Charger and USB sticks", "plug-in"], ["volume", "Changing the volume"], ["ask", "Asking for your password"], ["no", "Wrong password and Terminal bell"], ["trash", "Emptying the trash"]]
+                ["plug", "Charger and USB sticks", "plug-in"], ["volume", "Volume and brightness"], ["ask", "Asking for your password"], ["no", "Wrong password and Terminal bell"], ["trash", "Emptying the trash"]]
             SetRow {
                 id: one
                 required property var modelData

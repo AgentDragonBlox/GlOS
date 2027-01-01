@@ -90,7 +90,7 @@ Scope {
                 else if (view.flip && i !== view.aim) view.turn(i - view.aim);
                 else view.open(view.cards[i]);
             }
-            onWheel: wheel => { if (view.flip) view.turn(wheel.angleDelta.y < 0 ? 1 : -1) }
+            onWheel: wheel => { const n = Roll.pages(wheel); if (view.flip && n) view.turn(n > 0 ? 1 : -1) }
             Keys.onPressed: event => {
                 const n = view.cards.length, step = k => { if (view.flip) view.turn(k); else if (n) view.aim = (view.aim + k + n) % n; };
                 const cols = n <= 3 ? n : Math.ceil(n / 2);

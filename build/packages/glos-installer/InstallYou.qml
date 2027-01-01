@@ -65,19 +65,9 @@ InstallPage {
             name: "Password"
             Field {
                 id: word
-                width: parent.width; height: 38; onPage: true; clear: true; path: ""; secret: !eye.open; hint: "At least " + Plan.least + " characters"; text: Plan.password; input.maximumLength: 200
+                width: parent.width; height: 38; onPage: true; clear: true; path: ""; secret: true; hint: "At least " + Plan.least + " characters"; text: Plan.password; input.maximumLength: 200
                 onTyped: Plan.password = text
                 onAccepted: Window.window.next()
-                Press {
-                    id: eye
-                    property bool open: false
-                    name: open ? "Hide the password" : "Show the password"
-                    anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
-                    width: 30; height: 30
-                    onUsed: open = !open
-                    Rectangle { anchors.fill: parent; radius: 15; visible: eye.lit; color: Tone.under }
-                    Glyph { anchors.centerIn: parent; size: 17; color: eye.open ? "#2f8fe0" : Tone.faint; path: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" }
-                }
             }
             PageText { width: parent.width; faint: true; text: Plan.lock && Plan.password && Plan.password.length < Plan.least ? "Use at least " + Plan.least + " characters. It also opens the disk." : "You\u2019ll need it to sign in and to install apps." }
         }

@@ -192,17 +192,29 @@ MenuWindow {
                     Slab { width: parent.width - 86; height: 36; high: Qt.rgba(1, 1, 1, 0.16); ring: Qt.vector2d(0.8, 0.30); lit: Qt.vector3d(1, 0.7, 0.5) }
                     TextInput {
                         id: password
-                        x: 14; width: parent.width - 86 - 28; height: 36
+                        property bool shown: false
+                        x: 14; width: parent.width - 86 - (text ? 50 : 28); height: 36
                         verticalAlignment: TextInput.AlignVCenter
-                        echoMode: TextInput.Password
+                        echoMode: shown ? TextInput.Normal : TextInput.Password
                         color: "white"; selectionColor: "#2f8fe0"
                         selectByMouse: true
                         clip: true
                         font { family: "Inter Variable"; pointSize: 10.5; weight: Font.Medium }
-                        onVisibleChanged: { text = ""; if (visible) forceActiveFocus() }
+                        onVisibleChanged: { text = ""; shown = false; if (visible) forceActiveFocus() }
                         onAccepted: join.used()
                         Keys.onEscapePressed: wifi.asking = ""
                         Words { visible: !password.text; height: parent.height; opacity: 0.85; text: wifi.wrong === row.modelData.name ? "Try the password again" : "Password"; weight: Font.Normal }
+                    }
+                    Press {
+                        id: eye
+                        visible: password.text !== ""
+                        activeFocusOnTab: false
+                        x: parent.width - 86 - 33; y: 4
+                        width: 28; height: 28
+                        name: password.shown ? "Hide the password" : "Show the password"
+                        onUsed: password.shown = !password.shown
+                        Rectangle { anchors.fill: parent; radius: 14; color: Qt.rgba(1, 1, 1, eye.lit ? 0.2 : 0) }
+                        Glyph { anchors.centerIn: parent; size: 17; opacity: password.shown ? 1 : 0.75; path: Icons.eye }
                     }
                     BlueButton {
                         id: join

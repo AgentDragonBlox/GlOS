@@ -51,19 +51,22 @@ Scope {
                     if (!nap.ask || Desk.locked) { wait.running = false; return; }
                     late.start(); Desk.lock();
                 } else if (/PrepareForSleep \(false/.test(line)) {
-                    late.stop(); wait.running = true; nap.screens(true);
+                    Desk.woke = Date.now(); late.stop(); wait.running = true; nap.screens(true);
                 } else if (/login1\.Session\.Lock \(\)/.test(line)) Desk.lock();
             }
         }
     }
 
     // ---- Battery: saves power when it runs low, goes back to what it was with the charger in, and sleeps before it is empty.
-    property var before: null
+    readonly property var before: Settings.all.powerBefore ?? null // kept in the settings: it may be charged while it is off
     readonly property bool low: Machine.hasBattery && !Machine.charging && Machine.charge <= 20 && (Settings.all.saveLow ?? true)
-    onLowChanged: {
-        if (low && PowerProfiles.profile !== PowerProfile.PowerSaver) { before = PowerProfiles.profile; PowerProfiles.profile = PowerProfile.PowerSaver; }
-        else if (!low && before !== null) { if (PowerProfiles.profile === PowerProfile.PowerSaver) PowerProfiles.profile = before; before = null; }
+    onLowChanged: Qt.callLater(follow) // the settings change in it, and this hangs on them
+    function follow(): void {
+        if (low && PowerProfiles.profile !== PowerProfile.PowerSaver) { Settings.set("powerBefore", PowerProfiles.profile); PowerProfiles.profile = PowerProfile.PowerSaver; }
+        else if (!low) ease();
     }
+    function ease(): void { if (before === null) return; if (PowerProfiles.profile === PowerProfile.PowerSaver) PowerProfiles.profile = before; Settings.set("powerBefore", null); }
+    Timer { interval: 6000; running: true; onTriggered: if (!nap.low) nap.ease() }
     readonly property bool empty: Machine.hasBattery && !Machine.charging && Machine.charge <= 3 && Machine.charge > 0
     onEmptyChanged: if (empty) last.restart(); else last.stop() // Keeper says so
     Timer { id: last; interval: 20000; onTriggered: Desk.power("sleep") }

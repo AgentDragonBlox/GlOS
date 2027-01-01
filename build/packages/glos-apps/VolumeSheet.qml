@@ -98,7 +98,7 @@ FocusScope {
                 function pull(x: real): void { const n = Math.max(0, Math.min(1, x / width)) * sheet.all; sheet.set(sheet.fresh ? sheet.all - n : n) }
                 onPressed: mouse => { forceActiveFocus(); pull(mouse.x) }
                 onPositionChanged: mouse => { if (pressed) pull(mouse.x) }
-                onWheel: wheel => sheet.set(sheet.size + (wheel.angleDelta.y > 0 ? 1 : -1) * sheet.step)
+                onWheel: wheel => { const n = Roll.level(wheel); if (n) sheet.set(sheet.size + n * sheet.step) }
                 Keys.onLeftPressed: sheet.set(sheet.size + (sheet.fresh ? 1 : -1) * sheet.step)
                 Keys.onRightPressed: sheet.set(sheet.size - (sheet.fresh ? 1 : -1) * sheet.step)
                 Slab { id: well; y: 5; width: parent.width; height: 30; high: Tone.night ? "#0a1a2f" : "#cfe2ef"; base: Tone.night ? "#1c3350" : "#eef7fc"; dent: Qt.vector3d(1, 3, 0.32) }

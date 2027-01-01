@@ -43,7 +43,7 @@ PanelWindow {
             Slab { visible: pill.lead; anchors.fill: parent; high: Qt.rgba(30 / 255, 136 / 255, 232 / 255, 0.80); base: Qt.rgba(8 / 255, 92 / 255, 190 / 255, 0.86); lit: Qt.vector3d(1.4, 0.8, 0.95); ring: Qt.vector2d(1, 0.3) }
         }
         Rectangle { anchors.fill: parent; radius: 24; color: Qt.rgba(1, 1, 1, pill.containsMouse ? 0.12 : 0); Behavior on color { ColorAnimation { duration: 140 } } }
-        Rectangle { visible: pill.activeFocus; anchors { fill: parent; margins: -4 } radius: 28; color: "transparent"; border { width: 2.5; color: "white" } }
+        Rectangle { visible: pill.activeFocus; anchors { fill: parent; margins: -2 } radius: 26; color: "transparent"; border { width: 2.5; color: "white" } }
         Words { anchors.centerIn: parent; size: 16; firm: 650; text: pill.name }
     }
 

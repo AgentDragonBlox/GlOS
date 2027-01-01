@@ -86,22 +86,37 @@ Singleton {
     function setBrightness(value: real): void {
         const v = Math.round(Math.max(backlight ? 1 : 30, Math.min(100, value)));
         if (backlight) {
-            lamp = v;
+            lampOwn.restart();
+            if (v !== lamp) { lamp = v; dimmed(); }
             if (!lampPace.running) lampPace.start();
         } else {
             Settings.set("brightness", v);
         }
     }
+    function stepBrightness(steps: int): void { setBrightness(Math.round(brightness / 5 + steps) * 5) } // for the keys
+    signal dimmed() // somebody changed it. Reading it anew does not count: 55% can come back as 53%
+    onBrightnessChanged: if (!backlight) dimmed()
     function readLamp(): void { lampRead.running = true }
+    // Changed by another program, such as the Settings window.
+    property string lampFile: ""
+    property bool lampSeen: false
+    FileView { path: machine.lampFile; watchChanges: true; printErrors: false; onFileChanged: if (!lampOwn.running) lampLook.restart() }
+    Timer { id: lampLook; interval: 60; onTriggered: { machine.lampSeen = true; machine.readLamp(); } }
+    Timer { id: lampOwn; interval: 500 } // what the file says now is our own doing
     Process {
         id: lampRead
         command: ["brightnessctl", "-m", "-c", "backlight"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
-                const share = /,(\d+)%,/.exec(text);
+                const share = /^([^,]+),.*,(\d+)%,/.exec(text), seen = machine.lampSeen;
+                machine.lampSeen = false;
                 machine.backlight = share !== null;
-                if (share) machine.lamp = Number(share[1]);
+                if (!share) return;
+                machine.lampFile = `/sys/class/backlight/${share[1]}/brightness`;
+                if (lampOwn.running || Number(share[2]) === machine.lamp) return;
+                machine.lamp = Number(share[2]);
+                if (seen) machine.dimmed();
             }
         }
     }

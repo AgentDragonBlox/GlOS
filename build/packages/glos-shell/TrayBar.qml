@@ -10,7 +10,8 @@ PanelWindow {
     id: panel
 
     readonly property rect bar: Qt.rect(20, 22, 244 + more, 60)
-    readonly property int more: keys + paper + tongue + film
+    readonly property int before: keys + paper + tongue + film // what comes before the connection
+    readonly property int more: before + Desk.cell
     readonly property int film: Film.on ? 67 : 0 // while the screen is recorded: a red dot and its time
     readonly property int keys: Fold.handy ? 33 : 0 // the keyboard on the screen
     readonly property int tongue: Boards.second ? 33 : 0 // which keyboard types
@@ -80,13 +81,8 @@ PanelWindow {
                 Glyph { size: 20; thick: 2; visible: Machine.network !== null && !Machine.cable; path: [Icons.wifi1, Icons.wifi2 + Icons.wifi1, Icons.wifi][Math.max(0, Machine.signal - 1)] }
             }
             Glyph { size: 20; thick: 2; path: Icons.speaker + (Machine.silent ? Icons.mute : Icons.loud) }
-            Item {
-                width: 20; height: 20
-                Glyph { visible: !Machine.hasBattery; size: 20; thick: 2; path: Icons.plug }
-                Glyph { visible: Machine.hasBattery; size: 20; thick: 2; path: Icons.battery }
-                Glyph { visible: Machine.hasBattery && !Machine.charging; size: 20; thick: 2; color: Machine.charge <= 15 ? "#ffb199" : "white"; path: ["", "M6 11v2", "M6 11v2M9 11v2", "M6 11v2M9 11v2M12 11v2", "M6 11v2M9 11v2M12 11v2M15 11v2"][Machine.charge < 5 ? 0 : Machine.charge < 35 ? 1 : Machine.charge < 65 ? 2 : Machine.charge < 95 ? 3 : 4] }
-                Glyph { visible: Machine.hasBattery && Machine.charging; size: 20; solid: true; path: "M11.500 8.800L7 12.600h3l-1 2.900 4.600-3.900h-3l1-2.800z" }
-            }
+            Glyph { visible: !Machine.hasBattery; size: 20; thick: 2; path: Icons.plug }
+            BatteryMark { visible: Machine.hasBattery; width: 20 + Desk.cell; charge: Machine.charge; charging: Machine.charging; says: Desk.cellSays }
         }
 
         Item {
@@ -146,7 +142,8 @@ PanelWindow {
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             // The card of what is under the pointer. Its middle is told from the right side of the screen.
             function ask(x: real): void {
-                const at = x - panel.more, [kind, middle] = Printing.on && x < panel.film + 45 ? ["print", 29 + panel.film - panel.more] : at < 45 ? ["net", 29] : at < 77 ? ["sound", 61] : at < 109 ? ["power", 93] : at < 211 ? ["time", 164] : ["bar", 225];
+                const at = x - panel.before, cell = Desk.cell;
+                const [kind, middle] = Printing.on && x < panel.film + 45 ? ["print", 29 + panel.film - panel.more] : at < 45 ? ["net", 29 - cell] : at < 77 ? ["sound", 61 - cell] : at < 109 + cell ? ["power", 93 - cell / 2] : at < 211 + cell ? ["time", 164] : ["bar", 225];
                 Desk.ask(kind, 268 - middle, null);
             }
             property bool finger: false
@@ -159,7 +156,7 @@ PanelWindow {
             readonly property bool atKeys: containsMouse && Fold.handy && !atFilm && !atPaper && !atTongue && lastX < 46 + panel.paper + panel.tongue + panel.film
             onPositionChanged: mouse => { lastX = mouse.x; lastY = mouse.y }
             onClicked: mouse => { if (atFilm) Film.stop(); else if (mouse.button === Qt.RightButton || atPaper) ask(mouse.x); else if (atTongue) Boards.swap(); else if (atKeys) { Desk.typed = Desk.typing = true; } else if (atEnd) Windows.showDesktop(); else Desk.toggle("control"); }
-            onWheel: wheel => { if (Machine.speaker) Machine.setVolume(Machine.volume + (wheel.angleDelta.y > 0 ? 5 : -5)) }
+            onWheel: wheel => { const n = Roll.level(wheel); if (Machine.speaker && n) Machine.setVolume(Machine.volume + n * 5) }
             Accessible.role: Accessible.Button
             Accessible.name: "Control Centre"
             onEntered: { lastX = mouseX; lastY = mouseY }

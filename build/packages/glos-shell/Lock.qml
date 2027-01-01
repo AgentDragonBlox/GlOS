@@ -12,6 +12,8 @@ Scope {
     readonly property string mark: Quickshell.env("XDG_RUNTIME_DIR") + "/glos-locked"
     property string word: ""
     property string wrong: ""
+    property int long: 0 // how long the password is that is being tried
+    property var from: null // where it was typed
     property int tries: 0
     property string hint: "" // what the fingerprint reader says
     property int missed: 0
@@ -33,14 +35,15 @@ Scope {
             Welcome {
                 id: face
                 anchors.fill: parent
-                people: [{ login: Quickshell.env("USER"), name: Machine.person, face: Settings.all.face ? Machine.face : "", wall: Settings.all.wallpaper ? Settings.file(Settings.all.wallpaper) : "", glass: Look.glass, night: Look.night, keys: Settings.all.keyboard, open: lock.open }]
+                people: [{ login: Quickshell.env("USER"), name: Machine.person, face: Settings.all.face ? Machine.face : "", wall: Settings.all.wallpaper ? Settings.file(Settings.all.wallpaper) : "", glass: Look.glass, night: Look.night, keys: Settings.all.keyboard, open: lock.open, length: Quick.length }]
                 music: true
                 finger: hand.active
                 hint: lock.hint
                 opacity: 0
                 Component.onCompleted: opacity = 1
                 Behavior on opacity { NumberAnimation { duration: 220 } }
-                onEntered: word => { lock.word = word; if (!pam.start()) refuse("The password could not be checked. Try again."); }
+                onForgets: Quick.learn(0)
+                onEntered: word => { lock.word = word; lock.long = word.length; lock.from = face; if (!pam.start()) refuse("The password could not be checked. Try again."); }
                 onPower: what => Desk.power(what)
                 Connections { target: lock; function onTriesChanged() { face.refuse(lock.wrong) } }
             }
@@ -72,10 +75,10 @@ Scope {
         }
         onCompleted: result => {
             lock.word = "";
-            if (result === PamResult.Success) { lock.wrong = ""; lock.off(); return; }
+            if (result === PamResult.Success) { lock.wrong = ""; Quick.learn(lock.long); lock.off(); return; }
             if (!/^Too/.test(lock.wrong)) lock.wrong = result === PamResult.MaxTries ? "Too many tries. Wait a minute." : "That is not the right password";
+            if (!(lock.from?.strays ?? false)) Sounds.play("no");
             lock.tries++;
-            Sounds.play("no");
             lock.wrong = "";
         }
     }

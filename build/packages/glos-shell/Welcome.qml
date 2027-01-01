@@ -12,7 +12,7 @@ import Quickshell.Widgets
 FocusScope {
     id: welcome
 
-    property var people: [] // { login, name, face, wall, glass, night, open }
+    property var people: [] // { login, name, face, wall, glass, night, open, length }
     property int who: 0
     readonly property var person: people[who] ?? { login: "", name: "", face: "", wall: "", glass: "clear", night: false }
     property bool busy: false
@@ -28,16 +28,33 @@ FocusScope {
     property string hint: "" // what the reader says
     property bool typing: false // the keyboard on the screen is open
     readonly property real keysTop: height - 12 - board.height
+    // When as much is typed as the password is long, it is tried without Enter. Meanwhile one can type on, and then nothing is said.
+    readonly property int length: strikes < 2 ? person.length ?? 0 : 0
+    property int strikes: 0
+    property string tried: "" // what is being tried that way
+    property bool again: false // Enter was pressed meanwhile
+    readonly property bool strays: tried !== "" && word.text !== tried
+    signal forgets // the length cannot be right any more
     signal entered(string word)
     signal chosen(int index)
     signal power(string what)
 
-    function refuse(why: string): void { wrong = open ? "Type your password" : why; asks = true; busy = false; word.text = ""; word.forceActiveFocus(); shake.restart(); }
-    function send(): void { if (!busy && person.login !== "") { wrong = ""; busy = true; entered(open ? "" : word.text); } }
+    function refuse(why: string): void {
+        if (tried !== "") {
+            const moved = strays, next = again;
+            tried = ""; again = false;
+            if (++strikes === 2) forgets();
+            if (moved && !/^Too/.test(why)) { if (next) resend.restart(); return; }
+        }
+        wrong = open ? "Type your password" : why; asks = true; busy = false; word.text = ""; word.forceActiveFocus(); shake.restart();
+    }
+    Timer { id: resend; interval: 300; onTriggered: welcome.send() } // greetd needs a moment after a try
+    Timer { id: pause; interval: 120; onTriggered: if (word.text.length === welcome.length && !welcome.busy && welcome.tried === "" && !welcome.open && welcome.person.login !== "") { welcome.wrong = ""; welcome.tried = word.text; welcome.entered(word.text); } }
+    function send(): void { pause.stop(); if (tried !== "") again = true; else if (!busy && person.login !== "") { wrong = ""; busy = true; entered(open ? "" : word.text); } }
     Connections { target: Fold; function onFoldedChanged() { welcome.typing = Fold.folded && !welcome.open } }
     onOpenChanged: typing = Fold.folded && !open
     property string whose
-    onPersonChanged: { if (whose !== person.login) { whose = person.login; asks = false; wrong = ""; } word.text = ""; word.forceActiveFocus(); }
+    onPersonChanged: { if (whose !== person.login) { whose = person.login; asks = word.shown = again = false; wrong = tried = ""; strikes = 0; } word.text = ""; word.forceActiveFocus(); }
     Component.onCompleted: { typing = Fold.folded && !open; word.forceActiveFocus(); }
 
     component Words: Text { // white on a picture looks thinner than it is, so everything is a touch firmer
@@ -143,17 +160,20 @@ FocusScope {
             Words { visible: word.text === "" && !welcome.open; x: 20; height: parent.height; verticalAlignment: Text.AlignVCenter; text: "Password" }
             TextInput {
                 id: word
-                anchors { fill: parent; leftMargin: 20; rightMargin: 50 }
+                anchors { fill: parent; leftMargin: 20; rightMargin: eye.visible ? 80 : 50 }
                 verticalAlignment: TextInput.AlignVCenter
                 clip: true
                 focus: true
                 enabled: !welcome.busy
                 opacity: welcome.open ? 0 : 1 // it still hears Enter
+                property bool shown: false
+                property int had: 0
                 onTextEdited: if (welcome.open) text = ""
+                onTextChanged: { if (text.length > had && text.length === welcome.length) pause.restart(); else pause.stop(); had = text.length; }
                 color: "white"
                 selectionColor: Qt.rgba(1, 1, 1, 0.35)
                 font { family: "Inter Variable"; pointSize: 12; weight: Font.Medium; letterSpacing: 2 }
-                echoMode: TextInput.Password
+                echoMode: shown ? TextInput.Normal : TextInput.Password
                 passwordCharacter: "\u2022"
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                 maximumLength: 256
@@ -167,6 +187,17 @@ FocusScope {
                     if (c.length === 1 && c.toLowerCase() !== c.toUpperCase()) welcome.caps = (c === c.toUpperCase()) !== ((event.modifiers & Qt.ShiftModifier) !== 0);
                     else if (event.key === Qt.Key_CapsLock) welcome.caps = false;
                 }
+            }
+            Press {
+                id: eye
+                visible: word.text !== "" && !welcome.open
+                activeFocusOnTab: false
+                x: parent.width - 73; y: 7
+                width: 30; height: 30
+                name: word.shown ? "Hide the password" : "Show the password"
+                onUsed: word.shown = !word.shown
+                Rectangle { anchors.fill: parent; radius: 15; color: Qt.rgba(1, 1, 1, eye.lit ? 0.2 : 0) }
+                Glyph { anchors.centerIn: parent; size: 19; opacity: word.shown ? 1 : 0.75; path: Icons.eye }
             }
             Press {
                 id: go

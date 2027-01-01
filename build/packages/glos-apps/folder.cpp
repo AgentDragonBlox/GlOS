@@ -442,6 +442,12 @@ QList<App> installed() {
     }
     return all;
 }
+// Tells the desktop what was opened. When that app is open already, its window may now come to the front.
+void opening(QString app) {
+    if (app.endsWith(u".desktop"_s)) app.chop(8);
+    app.remove(QRegularExpression(u"[^\\w.-]"_s));
+    QProcess::startDetached(u"hyprctl"_s, {u"eval"_s, u"glos_opening(\"%1\")"_s.arg(app)});
+}
 QString usual(const QString &type) {
     QProcess p;
     p.start(u"xdg-mime"_s, {u"query"_s, u"default"_s, type});
@@ -471,6 +477,7 @@ void Computer::openWith(const QString &path, const QString &app, bool always) {
     if (always) QProcess::startDetached(u"xdg-mime"_s, {u"default"_s, app, QMimeDatabase().mimeTypeForFile(path).name()});
     const QString file = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, app);
     if (file.isEmpty() || !QProcess::startDetached(u"gio"_s, {u"launch"_s, file, path}, QFileInfo(path).path())) emit said(u"That app did not start."_s);
+    else opening(app);
 }
 bool Computer::start(const QStringList &command) { return !command.isEmpty() && QProcess::startDetached(command.first(), command.mid(1), QDir::homePath()); }
 QVariantMap Computer::run(const QStringList &command) const {

@@ -1,4 +1,5 @@
 #include "mover.h"
+#include "pack.h"
 #include <QClipboard>
 #include <QDir>
 #include <QElapsedTimer>
@@ -193,20 +194,40 @@ void Mover::makeFolder(const QString &folder) {
     });
 }
 
-void Mover::unpack(const QString &path) {
+void Mover::unpack(const QString &path, const QStringList &chosen) {
     run(QStringLiteral("Unpacking ") + count({path}), [=](Safe::Watch &watch) {
         Result r;
         r.past.name = QStringLiteral("unpacking ") + count({path});
         const QString folder = folderOf(path), part = Safe::hidden(folder);
         if (!QDir().mkdir(part)) { r.wrong << QStringLiteral("Nothing was unpacked: ") + Safe::word(errno); return r; }
         QProcess tar;
-        tar.start(QStringLiteral("bsdtar"), {QStringLiteral("-xkf"), path, QStringLiteral("-C"), part, QStringLiteral("--no-same-owner")});
+        const QString alone = Pack::lonely(path); // one file that was only made smaller
+        if (!alone.isEmpty()) {
+            tar.setStandardInputFile(path);
+            tar.setStandardOutputFile(part + u'/' + QFileInfo(path).completeBaseName());
+            tar.start(alone, {QStringLiteral("-dc")});
+        } else {
+            QStringList what{QStringLiteral("-xkf"), path, QStringLiteral("-C"), part, QStringLiteral("--no-same-owner")};
+            if (!chosen.isEmpty()) what << QStringLiteral("--");
+            for (const auto &c : chosen) what << Pack::pattern(c);
+            tar.setStandardInputFile(QProcess::nullDevice());
+            tar.start(QStringLiteral("bsdtar"), what);
+        }
         while (!tar.waitForFinished(100) && tar.state() != QProcess::NotRunning)
             if (watch.stop) { tar.kill(); tar.waitForFinished(); }
         if (watch.stop || tar.exitStatus() != QProcess::NormalExit || tar.exitCode() != 0) {
             Safe::erase(part);
             const bool locked = tar.readAllStandardError().toLower().contains("passphrase");
             r.wrong << (watch.stop ? QStringLiteral("Stopped.") : locked ? QStringLiteral("\u201c%1\u201d is locked with a password, which Files cannot open yet.").arg(last(path)) : QStringLiteral("\u201c%1\u201d cannot be unpacked. It may be damaged.").arg(last(path)));
+            return r;
+        }
+        if (!chosen.isEmpty() && alone.isEmpty()) { // these come out by themselves, without the folders around them
+            for (const auto &c : chosen) {
+                const QString to = Safe::freeName(in(folder, last(c)));
+                if (const auto wrong = Safe::place(part + u'/' + c, to); wrong.isEmpty()) { r.made << to; r.past.made << to; }
+                else r.wrong << wrong;
+            }
+            Safe::erase(part);
             return r;
         }
         QString base = last(path);

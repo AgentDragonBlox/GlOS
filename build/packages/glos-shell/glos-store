@@ -1,0 +1,22 @@
+#!/bin/bash
+# The App store, without the apps that GlOS has already: glos-store [anything for Bazaar]
+# "glos-store ready" fetches its list of apps before somebody looks. Until Bazaar has one it shows nothing but "Refreshing", and begins
+# anew each time it is closed. 0 when the list is there.
+hides=${XDG_RUNTIME_DIR:-/tmp}/glos-store-hides
+{
+	# An app has the same name in the store when its name is one of these long ones.
+	for f in /usr/share/applications/*.*.*.desktop; do basename "$f" .desktop; done
+	[[ ! -e /usr/share/applications/firefox.desktop ]] || echo org.mozilla.firefox
+	[[ ! -e /usr/share/applications/steam.desktop ]] || echo com.valvesoftware.Steam
+} | while read -r app; do [[ -e /var/lib/flatpak/app/$app || -e $HOME/.local/share/flatpak/app/$app ]] || echo "$app"; done >"$hides"
+
+if [[ ${1:-} == ready ]]; then
+	fetched() { [[ $(gsettings get io.github.kolunmi.Bazaar last-refresh-time 2>/dev/null) =~ [1-9][0-9]{6,}$ && -d ${XDG_CACHE_HOME:-$HOME/.cache}/io.github.kolunmi.Bazaar ]]; }
+	fetched && exit 0
+	[[ ! -d /run/glos-live ]] || exit 0
+	# Not where each megabyte costs: 1 and 3 are "yes" and "I think so".
+	[[ ! $(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered 2>/dev/null) =~ [13]$ ]] || exit 1
+	bazaar --no-window-refresh --extra-blocklist="$hides" >/dev/null 2>&1
+	fetched; exit
+fi
+exec bazaar --extra-blocklist="$hides" "$@"

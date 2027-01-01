@@ -28,6 +28,7 @@ QtObject {
     readonly property string moon: "M19 14A8 8 0 1 1 10 5a7 7 0 0 0 9 9z"
     readonly property string sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.500 17.500L5 19"
     readonly property string grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"
+    readonly property string eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"
     readonly property string lock: "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"
     readonly property string drop: "M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"
     readonly property string bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"

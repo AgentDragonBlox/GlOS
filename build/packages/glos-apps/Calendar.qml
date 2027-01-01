@@ -317,7 +317,7 @@ AppWindow {
             event.accepted = true;
         }
         // Turning the wheel turns the pages, one at a time.
-        WheelHandler { property real sum: 0; onWheel: event => { sum += event.angleDelta.y || -event.angleDelta.x; if (Math.abs(sum) >= 120) { win.step(sum > 0 ? -1 : 1); sum = 0 } } }
+        WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: event => { const n = Roll.pages(event); if (n) win.step(n > 0 ? 1 : -1) } }
 
         Press {
             id: title

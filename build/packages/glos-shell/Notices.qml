@@ -52,6 +52,7 @@ Singleton {
     function use(notice: var): void {
         const main = notice.from?.actions.find(a => a.identifier === "default");
         const window = notice.from ? Windows.all.find(w => [notice.from.desktopEntry, notice.from.appName].some(x => x && x.toLowerCase() === w.appId.toLowerCase())) : null;
+        if (main) Desk.opening(notice.appId ?? "");
         main?.invoke();
         notice.go?.();
         if (window) Windows.show(window);

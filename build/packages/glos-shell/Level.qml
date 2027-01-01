@@ -28,7 +28,7 @@ Item {
         function go(x: real): void { level.moved(Math.max(0, Math.min(100, (x - 18) / (width - 36) * 100))) }
         onPressed: mouse => go(mouse.x)
         onPositionChanged: mouse => { if (pressed) go(mouse.x) }
-        onWheel: wheel => level.moved(Math.max(0, Math.min(100, level.value + (wheel.angleDelta.y > 0 ? 5 : -5))))
+        onWheel: wheel => { const n = Roll.level(wheel); if (n) level.moved(Math.max(0, Math.min(100, level.value + n * 5))) }
         Keys.onLeftPressed: level.moved(Math.max(0, level.value - 5))
         Keys.onRightPressed: level.moved(Math.min(100, level.value + 5))
 

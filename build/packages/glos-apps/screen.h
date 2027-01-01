@@ -118,7 +118,7 @@ private:
     bool m_marked = false, m_marking = false, m_blink = true, m_moved = false, m_fontNew = false, m_light = false, m_lastState = false, m_lastAlt = false;
     int m_grain = 0, m_lastButton = -1;
     QPoint m_lastCell;
-    qreal m_wheel = 0;
+    qreal m_wheel = 0, m_grow = 0;
     QTimer m_beat, m_drift, m_hold;
     QPointF m_finger;            // where a finger last was
     int m_touch = 0;             // 0 none, 1 down, 2 scrolling, 3 the menu came

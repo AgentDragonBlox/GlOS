@@ -27,7 +27,7 @@ SetPage {
             if (code === 126 || code === 127) return;
             page.bad = code !== 0;
             page.note = code === 0 ? done : said.text.trim().split("\n").pop() || "That did not work.";
-            if (code === 0) { page.form = page.out = ""; who.running = true; Machine.readName(); }
+            if (code === 0) { if (page.form === "password") Quick.learn(0); page.form = page.out = ""; who.running = true; Machine.readName(); }
         }
         function ask(what: var, secret: string, then: string): void { command = ["pkexec", "--disable-internal-agent", "/usr/lib/glos/glos-admin", ...what]; word = secret; done = then; running = true; }
     }
@@ -52,6 +52,7 @@ SetPage {
             PageButton { id: saveName; blue: true; height: 30; name: "Save"; enabled: name.text.trim() !== ""; onUsed: if (enabled) admin.ask(["name", name.text.trim()], "", "Your name is changed.") }
         }
         SetRow { name: "Password"; PageButton { name: page.form === "password" ? "Cancel" : "Change"; onUsed: page.show("password") } }
+        SetRow { name: "Sign in without Enter"; help: "GlOS goes on as soon as your whole password is typed."; Flip { name: "Sign in without Enter"; on: Settings.all.quickSignIn ?? true; onUsed: Settings.set("quickSignIn", !on) } }
         Column {
             visible: page.form === "password"
             spacing: 8; bottomPadding: 12
@@ -88,7 +89,7 @@ SetPage {
         }
         onExited: { page.adding = ""; Fingers.look(); }
     }
-    Process { id: forgets; onExited: code => { page.bad = code !== 0; page.note = code !== 0 ? "That finger is still known. Try again." : "That finger is forgotten."; Fingers.look(); } }
+    Process { id: forgets; onExited: code => { page.bad = code !== 0; page.note = code !== 0 ? "That fingerprint is still known. Try again." : "That fingerprint is removed."; Fingers.look(); } }
     SetGroup {
         title: "Fingerprint"
         visible: Fingers.state === "ready" || Fingers.state === "unknown"
@@ -102,13 +103,11 @@ SetPage {
         }
         SetRow {
             visible: Fingers.state === "ready" && (page.next !== "" || page.adding !== "")
-            name: page.adding ? Fingers.named(page.adding) : Fingers.list.length ? "Add another finger" : "Sign in with a finger"
-            help: page.adding ? page.said || (page.touched ? "Good. Lift it and touch again, " + page.touched + (Fingers.touches ? " of " + Fingers.touches : "") + "." : "Touch the reader with this finger, again and again.") : "Your password always works too."
-            Choice { visible: !page.adding && page.width >= 440; name: "Hand"; options: [{ value: "right", name: "Right" }, { value: "left", name: "Left" }]; value: page.hand; onPicked: v => page.hand = v }
-            PageButton { name: page.adding ? "Stop" : "Add"; onUsed: { if (page.adding) { learns.running = false; return; } page.show(""); page.touched = 0; page.said = ""; page.adding = Fingers.free.find(f => f.startsWith(page.hand)) ?? page.next; learns.running = true; } }
+            name: page.adding ? Fingers.named(page.adding) : Fingers.list.length ? "Add another fingerprint" : "Sign in with a finger"
+            help: page.adding ? page.said || (page.touched ? "Good. Lift it and touch again, " + page.touched + (Fingers.touches ? " of " + Fingers.touches : "") + "." : "Touch the reader with any finger, again and again.") : "Your password always works too."
+            PageButton { name: page.adding ? "Stop" : "Add"; onUsed: { if (page.adding) { learns.running = false; return; } page.show(""); page.touched = 0; page.said = ""; page.adding = page.next; learns.running = true; } }
         }
     }
-    property string hand: "right"
     SetGroup {
         title: "Other people"
         Repeater { model: page.people; SetRow {

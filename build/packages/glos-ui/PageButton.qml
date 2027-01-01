@@ -17,6 +17,6 @@ Press {
         lit: Qt.vector3d(1, 0, button.blue ? 0.7 : Tone.night ? 0.28 : 1)
         drop: button.blue ? Qt.vector3d(1, 4, 0.3) : Tone.night ? Qt.vector3d(0, 0, 0) : Qt.vector3d(1, 3, button.clear ? 0.16 : 0.26)
     }
-    Rectangle { anchors { fill: parent; margins: -3 } radius: height / 2; color: "transparent"; border { width: 2; color: "#4aa8ee" } visible: button.activeFocus }
+    Rectangle { anchors { fill: parent; margins: -1.5 } radius: height / 2; color: "transparent"; border { width: 2; color: "#4aa8ee" } visible: button.activeFocus }
     PageText { id: label; anchors.centerIn: parent; wrapMode: Text.NoWrap; strong: true; text: button.name; color: button.blue ? "white" : Tone.ink }
 }

@@ -6,5 +6,5 @@ Exec=glos-files %U
 Icon=/usr/share/glos/shell/icons/icon-files.png
 Categories=System;FileManager;
 StartupWMClass=glos-files
-MimeType=inode/directory;
+MimeType=inode/directory;application/zip;application/x-7z-compressed;application/vnd.rar;application/x-rar;application/x-tar;application/x-compressed-tar;application/x-bzip2-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;application/gzip;application/x-xz;application/zstd;application/x-bzip2;application/bzip2;
 Keywords=folder;explorer;manager;

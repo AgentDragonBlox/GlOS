@@ -1,6 +1,7 @@
 // Tries to lose a file in every way that came to mind. Runs with each build of the package.
 // GLOS_OTHER_DISK can name a folder on another disk; without it /dev/shm serves as one.
 #include "mover.h"
+#include "pack.h"
 #include <QGuiApplication>
 #include <QDir>
 #include <QFile>
@@ -201,7 +202,17 @@ private slots:
         QCOMPARE(read(a + "/a/f/1"), QByteArray("one")); QCOMPARE(read(a + "/a/-dash"), QByteArray("d")); QCOMPARE(read(a + "/a/@at"), QByteArray("at"));
         write(a + "/bad.zip", "not a zip");
         QVERIFY(!go(m, [&] { m.unpack(a + "/bad.zip"); }).isEmpty());
+        QDir().mkpath(a + "/g/in [1]"); write(a + "/g/in [1]/x*y", "star"); write(a + "/g/other", "no");
+        QCOMPARE(go(m, [&] { m.pack({a + "/g"}); }, &made), QString()); QCOMPARE(made, QStringList{a + "/g.zip"});
+        QCOMPARE(go(m, [&] { m.unpack(a + "/g.zip", {"g/in [1]"}); }, &made), QString()); // only what was chosen
+        QCOMPARE(made, QStringList{a + "/in [1]"}); QCOMPARE(read(a + "/in [1]/x*y"), QByteArray("star")); QVERIFY(!QFile::exists(a + "/other"));
         for (const auto &n : list(a)) QVERIFY2(!Safe::unfinished(n), qPrintable(n));
+    }
+    void insideAPack() {
+        const auto all = Pack::parse("drwxr-xr-x  0 1000   1000        0 Jan  1 07:30 ./a b/\n-rw-r--r--  0 some one 1234 Dec 31  2024 ./a b/c d.txt\nlrwxrwxrwx  0 0 0 0 Jan  1 07:30 l -> a b\nnonsense\n");
+        QCOMPARE(all.size(), 3); QVERIFY(all[0].folder); QCOMPARE(all[1].name, QString("./a b/c d.txt")); QCOMPARE(all[1].size, 1234); QCOMPARE(all[2].name, QString("l"));
+        QCOMPARE(Pack::lonely("/x/letter.txt.gz"), QString("gzip")); QVERIFY(Pack::lonely("/x/all.tar.gz").isEmpty());
+        QCOMPARE(Pack::pattern("a[1]*"), QString("a\\[1\\]\\*"));
     }
     void names() {
         write(a + "/n 9.tar.gz", ""); QCOMPARE(Safe::freeName(a + "/n 9.tar.gz"), a + "/n 10.tar.gz");

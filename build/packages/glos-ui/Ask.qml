@@ -88,7 +88,7 @@ FocusScope {
                         activeFocusOnTab: false
                         height: 32; blue: modelData.blue ?? false; clear: ask.clear; name: modelData.name
                         onUsed: { ask.close(); modelData.go?.(); }
-                        Rectangle { visible: answer.activeFocus; anchors { fill: parent; margins: -3 } radius: height / 2; color: "transparent"; border { width: 2; color: "#2f9fe8" } }
+                        Rectangle { visible: answer.activeFocus; anchors { fill: parent; margins: -1.5 } radius: height / 2; color: "transparent"; border { width: 2; color: "#2f9fe8" } }
                     }
                 }
             }

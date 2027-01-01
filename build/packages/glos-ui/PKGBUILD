@@ -2,7 +2,7 @@
 # the frosted panel that goes inside a window, and what types for the keyboard on the screen.
 
 pkgname=glos-ui
-pkgver=0.14.1
+pkgver=0.14.2
 pkgrel=1
 pkgdesc='GlOS glass pieces for Qt apps'
 arch=(x86_64)
@@ -12,9 +12,9 @@ makedepends=(cmake cups qt6-shadertools wayland-protocols)
 options=(!debug)
 source=(CMakeLists.txt digits.png vmware.c settings.h settings.cpp set.cpp frost.h frost.cpp typist.h typist.cpp snap.h snap.cpp printers.h printers.cpp virtual-keyboard-unstable-v1.xml input-method-unstable-v2.xml
 	{Light,BarGlass,AppWindow,Slab,Sheet,Pane,GadgetGlass,TipGlass,Shaded,Glyph}.qml
-	{Press,Icons,Tone,PageText,GlassText,BackButton,GlassKey,Field,RailRow,Flip,Choice,Range,PageButton,ScrollMark,Acts,Ask,GlassButton,LensGlass,DigitGlass,When}.qml
+	{Press,Icons,Tone,PageText,GlassText,BackButton,GlassKey,Field,RailRow,Flip,Choice,Range,PageButton,ScrollMark,Acts,Ask,GlassButton,LensGlass,DigitGlass,When,Roll}.qml
 	{bar,light,window,pane,slab,cut,lens,digits}.frag)
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
 
 build() {
 	cmake -S . -B out -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr

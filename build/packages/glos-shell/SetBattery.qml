@@ -67,6 +67,7 @@ SetPage {
                 onPicked: v => PowerProfiles.profile = v
             }
         }
+        SetRow { visible: Machine.hasBattery; name: "Show the charge on the taskbar"; Flip { name: "Show the charge on the taskbar"; on: Desk.cellSays; onUsed: Settings.set("barCharge", !on) } }
         SetRow { visible: Machine.hasBattery; name: "Save power when it runs low"; help: "From 20% down, until you plug in."; Flip { name: "Save power when it runs low"; on: Settings.all.saveLow ?? true; onUsed: Settings.set("saveLow", !on) } }
         SetRow { visible: Machine.hasBattery; name: "Lighter glass on battery"; help: "Glass shows the wallpaper, not the windows behind it."; Flip { name: "Lighter glass on battery"; on: Settings.all.glassLight ?? true; onUsed: Settings.set("glassLight", !on) } }
         SetRow { visible: page.limit > 0; name: "Stop charging at 80%"; help: "Keeps the battery healthy for longer."; Flip { name: "Stop charging at 80%"; on: page.limit <= 80; onUsed: { tell.command = ["pkexec", "--disable-internal-agent", "/usr/lib/glos/glos-admin", "charge", on ? "100" : "80"]; tell.running = true; } } }
@@ -82,6 +83,11 @@ SetPage {
             name: "Sleep"
             help: "Apps stay open. Uses almost no power."
             Choice { name: "Sleep"; options: [{ value: 15, name: "15 min" }, { value: 30, name: "30 min" }, { value: 60, name: "1 hour" }, { value: 0, name: "Never" }]; value: Settings.all.sleepAfter ?? (Machine.virtual ? 0 : 30); onPicked: v => Settings.set("sleepAfter", v) }
+        }
+        SetRow {
+            name: "Power button"
+            help: Fold.tells ? "It does nothing while the laptop is folded back." : ""
+            Choice { name: "Power button"; options: [{ value: "sleep", name: "Sleep" }, { value: "off", name: "Shut down" }, { value: "none", name: "Nothing" }]; value: Settings.all.powerKey ?? (Machine.virtual ? "off" : "sleep"); onPicked: v => Settings.set("powerKey", v) }
         }
         SetRow { name: "Lock when you come back"; help: "Asks for your password. Windows key + L locks at once."; Flip { name: "Lock when you come back"; on: Settings.all.lockBack ?? true; onUsed: Settings.set("lockBack", !on) } }
     }

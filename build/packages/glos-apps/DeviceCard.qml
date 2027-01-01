@@ -11,7 +11,7 @@ Press {
     implicitHeight: 58
     name: says
     Rectangle { anchors.fill: parent; radius: 12; color: Tone.night ? Qt.rgba(1, 1, 1, which.enabled && which.lit ? 0.16 : 0.10) : Qt.rgba(1, 1, 1, which.enabled && which.lit ? 0.72 : 0.52) }
-    Rectangle { anchors { fill: parent; margins: -3 } radius: 15; color: "transparent"; border { width: 2; color: "#4aa8ee" } visible: which.activeFocus }
+    Rectangle { anchors { fill: parent; margins: -1.5 } radius: 13.5; color: "transparent"; border { width: 2; color: "#4aa8ee" } visible: which.activeFocus }
     Image { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 38; height: 38; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(96, 96); source: "file:///usr/share/glos/shell/icons/" + which.picture + ".png" }
     Column {
         anchors { left: parent.left; leftMargin: 58; right: parent.right; rightMargin: which.enabled ? 32 : 10; verticalCenter: parent.verticalCenter }

@@ -51,19 +51,22 @@ hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO
 hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
 for keys, what in pairs({ XF86AudioPlay = "play", XF86AudioPause = "play", XF86AudioStop = "stop", XF86AudioNext = "next", XF86AudioPrev = "back" }) do hl.bind(keys, hl.dsp.global("glos:" .. what), { locked = true }) end
 hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true })
-hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl -q set 5%+"), { repeating = true, locked = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl -q set 5%-"), { repeating = true, locked = true })
+hl.bind("XF86MonBrightnessUp", hl.dsp.global("glos:brighter"), { repeating = true, locked = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.global("glos:dimmer"), { repeating = true, locked = true })
+
+function glos_power() hl.dispatch(hl.dsp.global("glos:power")) end -- its button, see fold.lua
 
 -- What Settings can change about the mouse, the keyboard and the screen. The desktop calls these at each change.
 -- speed: 0 slow to 100 fast. keys: a layout such as "gb", or with a variant, "us:dvorak".
-function glos_hands(speed, tap, natural, keys)
+-- natural and pad: whether the page follows the fingers, for the mouse and for the touchpad.
+function glos_hands(speed, tap, natural, keys, pad)
     local layout, variant = (keys ~= "" and keys or "us"):match("^([^:]+):?(.*)$")
     hl.config({ input = {
         sensitivity = math.min(math.max((speed - 50) / 50, -1), 1), natural_scroll = natural, kb_layout = layout, kb_variant = variant,
-        touchpad = { tap_to_click = tap, natural_scroll = natural },
+        touchpad = { tap_to_click = tap, natural_scroll = pad ~= false },
     } })
 end
-glos_hands(tonumber(glos_setting("pointerSpeed")) or 50, glos_setting("tapClick") ~= "false", glos_setting("naturalScroll") == "true", glos_setting("keyboard") or "")
+glos_hands(tonumber(glos_setting("pointerSpeed")) or 50, glos_setting("tapClick") ~= "false", glos_setting("naturalScroll") == "true", glos_setting("keyboard") or "", glos_setting("padScroll") ~= "false")
 
 -- The magnifier: the picture grows around the pointer and follows it. way: 1 closer, -1 further away, 0 ends it.
 local zoom, zoomed = 1, 1

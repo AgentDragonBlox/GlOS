@@ -8,6 +8,7 @@ person() {
 	[[ ${PKEXEC_UID:-} =~ ^[1-9][0-9]*$ ]] || fail "Not asked by a person"
 	getent passwd "$PKEXEC_UID" | cut -d: -f1
 }
+fresh_word() { runuser -u greeter -- /usr/lib/glos/glos-people length "$1" 0 || true; } # the sign-in screen learns anew how long it is
 plain_name() { [[ -n $1 && ${#1} -le 60 && $1 != *[:,=$'\n']* ]] || fail "That name cannot be used"; }
 
 me=$(person) || exit 2
@@ -95,6 +96,7 @@ password) # the new one comes in by stdin, never on the command line
 	((${#new} >= least)) || fail "Use at least $least letters or numbers"
 	printf '%s\n' "$new" | /usr/lib/glos/glos-lock set "$me" # the disk first: when that fails, nothing has changed
 	printf '%s:%s\n' "$me" "$new" | chpasswd || exit 1
+	fresh_word "$me"
 	runuser -u "$me" -- /usr/lib/glos/glos-people open || true # the sign-in screen asks for it from now on
 	;;
 renew) # a new password for someone who forgot theirs
@@ -106,6 +108,7 @@ renew) # a new password for someone who forgot theirs
 	((${#new} >= least)) || fail "Use at least $least letters or numbers"
 	printf '%s\n' "$new" | /usr/lib/glos/glos-lock set "$login"
 	printf '%s:%s\n' "$login" "$new" | chpasswd || exit 1
+	fresh_word "$login"
 	;;
 add)
 	login=${2:-}

@@ -97,7 +97,8 @@ SetPage {
         title: page.pad ? "Mouse and touchpad" : "Mouse"
         SetRow { name: "Pointer speed"; Range { readonly property int speed: Settings.all.pointerSpeed ?? 50; name: "Pointer speed"; width: page.width < 440 ? 150 : 262; value: speed; now: speed < 34 ? "Slow" : speed < 67 ? "Medium" : "Fast"; onMoved: v => Settings.set("pointerSpeed", Math.round(v)) } }
         SetRow { visible: page.pad; name: "Tap to click"; help: "Tap the touchpad instead of pressing it."; Flip { name: "Tap to click"; on: Settings.all.tapClick ?? true; onUsed: Settings.set("tapClick", !on) } }
-        SetRow { name: "Scroll like a phone"; help: "The page follows your fingers."; Flip { name: "Scroll like a phone"; on: Settings.all.naturalScroll ?? false; onUsed: Settings.set("naturalScroll", !on) } }
+        SetRow { visible: page.pad; name: "Natural scrolling, touchpad"; help: "The page follows your fingers."; Flip { name: "Natural scrolling, touchpad"; on: Settings.all.padScroll ?? true; onUsed: Settings.set("padScroll", !on) } }
+        SetRow { name: page.pad ? "Natural scrolling, mouse" : "Natural scrolling"; help: "The page follows the wheel."; Flip { name: "Natural scrolling, mouse"; on: Settings.all.naturalScroll ?? false; onUsed: Settings.set("naturalScroll", !on) } }
     }
 
     SetGroup {

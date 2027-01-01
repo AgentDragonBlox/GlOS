@@ -40,12 +40,11 @@ Singleton {
     }
     Process {
         running: fold.touch
-        command: ["stdbuf", "-oL", "monitor-sensor", "--accel"]
+        command: ["/usr/lib/glos/glos-tilt"]
         stdout: SplitParser {
             onRead: line => {
-                const now = /orientation(?: changed)?:\s*([a-z-]+)/.exec(line);
-                if (/Has accelerometer/i.test(line)) fold.senses = true;
-                if (now && now[1] !== "undefined") fold.side = now[1]; // lying flat it keeps the side it had
+                if (line === "sensor") fold.senses = true;
+                else if (["normal", "left-up", "bottom-up", "right-up"].includes(line)) fold.side = line; // lying flat it keeps the side it had
             }
         }
     }

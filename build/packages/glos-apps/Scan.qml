@@ -63,7 +63,7 @@ AppWindow {
             function go(by: int): void { if (!scanner.busy) at = Math.max(0, Math.min(scanner.pages.length - 1, at + by)); }
             x: 0; y: 16
             width: win.pane.x; height: win.height - y
-            WheelHandler { onWheel: event => bed.go(event.angleDelta.y > 0 ? -1 : 1) }
+            WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: event => bed.go(Roll.pages(event)) }
             RectangularShadow { visible: bed.now !== null && !sweep.running; anchors.fill: plate; offset.y: 5; radius: 3; blur: 18; color: Qt.rgba(0, 24 / 255, 70 / 255, 0.34) }
             Rectangle {
                 id: plate

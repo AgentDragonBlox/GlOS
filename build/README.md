@@ -104,6 +104,7 @@ The code is `Ease.cpp` in `packages/hyprglass/glos.patch`. `glos_ease` in `glass
 - **Right click:** a folder or file offers Open and Move to trash. An app also offers Remove from desktop, which leaves the app installed, and Uninstall, which opens Settings, Apps with the question at that app (`glos-settings Apps <name of its desktop file>`).
 - **Trash** is the first icon and can be hidden (`deskTrash`). Emptying goes through Files (`glos-files --empty`), which asks first.
 - **Steam** can be uninstalled. `glos-games` goes with it, and its button leaves the taskbar and the start menu. Settings, Apps then offers to get it back. Nothing may depend on `glos-games`, or this stops working.
+- **Emptying** also has a button in the top row of Files while the Trash is open and holds something.
 - **To check:** after uninstalling, `xdg-user-dirs` must still be there. It came with Steam, but GlOS needs it for Documents and the like.
 
 ## Our apps in large windows
@@ -133,6 +134,26 @@ Files lists the drives of Windows and other systems inside the computer, next to
 - **Its glass** is the clearest there is, `glos-gadget-folder` in `glass.lua`, and follows the style in Settings.
 - **The digital clock** is `DigitGlass.qml` in `glos-ui`. `digits.png` tells how far each point is from the edge of a figure, and `digits.frag` makes thick glass of it that bends the wallpaper. Halfway between two such pictures is a shape as well, which is why one figure flows into the next. To change the figures, run `digits.py`.
 
+## PDF and packed files
+
+- **PDF files** open in `Pdf.qml`, a window of `glos-apps`. Poppler reads them (`pdffile.cpp`): pages, search, words to copy, links and locked ones. Firefox stays in the menu, for filling in forms.
+- **Packed files** (`.zip`, `.7z`, `.rar`, `.tar` and the like) show what is inside first (`PackSheet.qml`, `pack.cpp`). One file can be looked at without unpacking: it is put in `~/.cache/glos/inside`, for reading only. When everything lies in one folder, that one is open already.
+- **Unpacking** is done by `mover.cpp`, next to the packed file and never over something that is there. `bsdtar` takes names as patterns, so signs such as `*` are marked.
+- **Not yet:** packed files with a password.
+
+## Scrolling
+
+- **Touchpad and mouse** have a switch each (`glos_hands` in `desktop.lua`). Hyprland turns the wheel around, but does not tell the apps that it did.
+- **Volume and brightness** share one small bar over the clock and one sound (`VolumePop.qml`). The keys for brightness go through the desktop (`glos:brighter`, `glos:dimmer`), so they also dim a screen without a backlight, and never turn one off. What another program changes is seen in `/sys/class/backlight`.
+- **Things that go in steps**, such as the volume or the months, use `Roll.qml`. A touchpad sends dozens of small moves where a wheel sends one, and up is always louder.
+
+## Laptops that fold back
+
+- **Folded**, the built-in keyboard and touchpad are off, and the power button does nothing (`fold.lua`). Keyboards that are plugged in go on working.
+- **The power button** belongs to GlOS while its desktop runs: otherwise systemd would switch the computer off at once. Settings, Battery says what it does. Held down for several seconds it still switches off, which the computer itself does.
+- **Turning.** `glos-tilt` listens to `iio-sensor-proxy`. On some laptops that one stays silent although the sensor works, so `glos-tilt` then reads the sensor itself.
+- **Tested** with pretend switches and a pretend sensor. **To check** on a real one: `monitor-sensor --accel`, and which sensors there are in `/sys/bus/iio/devices/*/name`.
+
 ## Clicks on the taskbar
 
 - Qt says of every press longer than half a second that a finger made it. The kind of press is therefore read when it starts (`finger`), or a slow click would open the menu instead of the app.
@@ -156,12 +177,15 @@ Files lists the drives of Windows and other systems inside the computer, next to
 - **Shadows.** GNOME apps also draw a shadow, which would push their contents aside; they are told that they are maximised, so they leave it out (`checkOwn` in `glos.patch`).
 - **Colours, letters and icons.** `glos-looks` runs at the start and whenever day, night or the text size changes. It covers GNOME apps, Firefox and Qt apps. `44-glos.conf` picks Inter and JetBrains Mono. The icon theme GlOS has our folders and files, and Adwaita for the rest.
 - **Choosing files.** Apps ask the desktop for this, and `glos.portal` sends them to Files.
+- **A window asks for attention** when an app that is open already is handed a file. Hyprland leaves it behind the others, so `window.urgent` in `windows.lua` brings it to the front, but only right after somebody opened something in GlOS (`glos_opening`).
 - **Pictures of films and PDF files** are drawn by a program that can see that one file and nothing else (`still.cpp`).
 - **Holidays** come from lists that are installed with KDE's calendar parts. Nothing is fetched.
 
 ## Getting apps, and games
 
 - **App store.** The button opens Bazaar, which shows Flathub. `glos-shell.install` takes up Flathub's address. Installing from Flathub needs no password for the owner; a package file from elsewhere does. Settings, Apps removes such apps too.
+- **`glos-store` starts Bazaar**, not the button itself. It hides what GlOS already has from elsewhere, such as Steam. Bazaar takes that list as plain text, one app on a line (`--extra-blocklist`).
+- **The first list of apps** is about 100 MB. `glos-store ready` fetches it a little after the first sign-in, so that nobody meets an endless "Refreshing". Not on a phone's internet, and not in the installer.
 - **Steam's first start.** The first time it downloads about 1 GB (3 GB on the disk) and shows nothing at first, so GlOS says so. Steam and its 32-bit parts are in Arch's `multilib` list, which `build.sh` turns on.
 - **Sharp games.** Programs made for the older X system, which are Steam and most games, get the real dots of the screen (`force_zero_scaling` in `desktop.lua`). `glos-looks` tells them how large their letters should be, as `Xft.dpi`. Steam no longer listens to `STEAM_FORCE_DESKTOPUI_SCALING`.
 - **Borderless games.** One that opens a plain window as large as the screen gets real full screen (`fit` in `windows.lua`).
@@ -179,6 +203,7 @@ Opening an `.exe` or `.msi` starts `glos-windows`, a small window of `glos-apps`
 - **DXVK** draws Direct3D 8 to 11 with Vulkan. Without a graphics card that can do that, Wine's own slower way is used, and in VMware the processor draws. `GLOS_DXVK=yes` or `no` decides it by hand, `GLOS_WINE_TELL=err+all` shows what Wine complains about.
 - **The windows go through X** (XWayland). Only then does Wine leave the title bar to GlOS. Their letters follow the scale of the screen each time an app starts.
 - **Filling the screen**, a Windows app keeps its title bar, unlike other apps. Windows does not let a window be higher than the screen, and it would leave a black strip (`put` in `windows.lua`).
+- **An app that is open already.** Many Windows apps then hand the file over and end at once, without a window of their own. `again` in `glos-windows` knows the app by its place, brings its window to the front and says that all is well.
 - **Files** shows the picture inside an `.exe`. It reads only that part, because installers can be huge (`Exe::face`).
 - **The folder for a person's own apps** (`~/.local/share/applications`) has to be there before the desktop starts, or it does not notice new apps in it. `glos-session` makes it.
 - **Installing over an app that is open** first offers to close it.
@@ -246,6 +271,9 @@ A GlOS that is installed already gets the address with `sudo /usr/lib/glos/glos-
 - **The lock survives a crash.** Hyprland keeps the screen covered, and the desktop starts again locked.
 - **Sleep waits for the lock**, three seconds at most (`Nap.qml`). The virtual machine never rests by itself unless you choose a time in Settings, Battery.
 - **Passwords** go through `/etc/pam.d/glos-sign-in` and `glos-lock`.
+- **Without Enter.** GlOS notes how long a password is when it was right, never the password (`Quick.qml`, and `glos-people` for the sign-in screen). When as much is typed, it is tried. Somebody who reads that file knows the length, so only its owner can, and Settings, Accounts turns it off. Two misses, and it is learnt anew.
+- **The eye** in every field for a password is part of `Field.qml`.
+- **Fingerprints** are called 1, 2, 3. fprintd wants the name of a finger, so they take its names in a fixed order (`Fingers.qml`).
 - **This computer only.** `/etc/glos/screen.lua` sets the screens, `/etc/glos/own.lua` adds anything else.
 
 ## The disk lock
@@ -294,7 +322,7 @@ A GlOS that is installed already gets the address with `sudo /usr/lib/glos/glos-
 
 Everything in GlOS plays its sounds with `glos-sound NAME`. That is the only place that looks at the switches in Settings, Sound (`sounds` and `soundsOff`). The files are `sound-*.wav` in `packages/glos-shell`, written by `sounds.py` there.
 
-- **When:** signing in and leaving, messages, important messages, reminders, low battery, charger and USB sticks, volume, a question for the password, a wrong one, and emptying the trash. Clicks, windows and menus are silent, and so is what a person just did, such as a picture of the screen.
+- **When:** signing in and leaving, messages, important messages, reminders, low battery, charger and USB sticks, volume and brightness, a question for the password, a wrong one, and emptying the trash. Clicks, windows and menus are silent, and so is what a person just did, such as a picture of the screen.
 - **Messages** stay silent with Do not disturb, when one only replaces an older one, and when the app asks for no sound. Several at once ring once. Nothing rings over the welcome.
 - **The welcome** plays once for each time somebody signs in (`GLOS_FRESH` from `glos-desktop`). It waits for the speakers: `pw-play` gives up when there are none yet, as right after starting the computer.
 - **Leaving** takes two seconds longer, or the sound would be cut off. Without speakers, with them muted or with the sound off it goes at once.
@@ -313,12 +341,16 @@ Every choice is kept in `~/.config/glos/settings.json`. The desktop and all wind
 | `glassWhere` | `edges`, `some` (the usual) or `all` |
 | `glassEase` | `false` keeps the full glass even when the computer is busy |
 | `glassLight` | `false` keeps the full glass on battery |
+| `barCharge` | `false` leaves the number out of the battery in the taskbar |
 | `deskTrash` | `false` hides the Trash on the desktop |
 | `appFolders`, `gadgetList` | The app folders, and what lies on the desktop |
 | `turn` | `auto` turns the picture with the computer; `0` to `3` keeps it, in quarters |
 | `screenKeys` | When the keyboard on the screen comes: `folded`, `always` or `never` |
 | `keyboard`, `keyboard2` | The keyboard, and a second one to change to. Empty for none |
 | `clock12` | `true` writes 2:05 PM |
+| `naturalScroll`, `padScroll` | The page follows the wheel (usually not), and the fingers on a touchpad (usually) |
+| `quickSignIn` | `false` waits for Enter after a password |
+| `powerKey` | What the power button does: `sleep`, `off` or `none` |
 | `colours` | A filter over the screen: `turned`, `grey`, `red`, `green`, `blue`, or empty |
 | `pointerSize`, `stickyKeys`, `flashes`, `lessMotion` | Easier to see, press, notice and bear |
 | `phone` | `true` runs the phone link |

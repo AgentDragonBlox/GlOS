@@ -600,8 +600,13 @@ void Screen::hoverMoveEvent(QHoverEvent *e) {
 }
 void Screen::wheelEvent(QWheelEvent *e) {
     e->accept();
-    const qreal d = e->pixelDelta().isNull() ? e->angleDelta().y() / 120.0 * 3 * m_ch : e->pixelDelta().y();
-    if (e->modifiers() & Qt::ControlModifier) { setLetters(qBound(9.0, m_size + (d > 0 ? 1.5 : -1.5), 30.0)); return; }
+    const bool wheel = e->phase() == Qt::NoScrollPhase || e->pixelDelta().isNull(); // a wheel tells of pixels too, but of too few
+    const qreal d = wheel ? e->angleDelta().y() / 120.0 * 3 * m_ch : e->pixelDelta().y();
+    if (e->modifiers() & Qt::ControlModifier) { // a touchpad says it in many small pieces
+        m_grow += wheel ? e->angleDelta().y() / 120.0 : e->pixelDelta().y() / 30.0;
+        if (std::abs(m_grow) >= 1) { setLetters(qBound(9.0, m_size + (m_grow > 0 ? 1.5 : -1.5), 30.0)); m_grow = 0; }
+        return;
+    }
     roll(d, e->position(), e->modifiers());
 }
 void Screen::roll(qreal d, QPointF at, Qt::KeyboardModifiers mods) {

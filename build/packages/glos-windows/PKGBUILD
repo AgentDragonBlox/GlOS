@@ -2,7 +2,7 @@
 # The window that asks is part of glos-apps. Kept apart, so that it can be left out or removed.
 
 pkgname=glos-windows
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 _dxvk=3.2.1
 pkgdesc='Windows apps on GlOS'

@@ -81,7 +81,7 @@ AppWindow {
             x: 0; y: 52
             width: win.pane.x; height: win.height - y
             clip: gone > 0
-            WheelHandler { onWheel: event => sheet.turn(event.angleDelta.y > 0 ? -1 : 1) }
+            WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: event => sheet.turn(Roll.pages(event)) }
             RectangularShadow { anchors.fill: page; offset.y: 5; radius: 3; blur: 18; color: Qt.rgba(0, 24 / 255, 70 / 255, 0.34) }
             Rectangle {
                 id: page

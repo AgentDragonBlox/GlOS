@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=App store
+Exec=/usr/lib/glos/glos-store %U
+Icon=io.github.kolunmi.Bazaar
+NoDisplay=true
+StartupWMClass=io.github.kolunmi.Bazaar
+MimeType=application/vnd.flatpak;application/vnd.flatpak.ref;application/vnd.flatpak.repo;x-scheme-handler/flatpak;x-scheme-handler/flatpak+https;x-scheme-handler/appstream;

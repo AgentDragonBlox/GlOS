@@ -6,7 +6,7 @@ InstallPage {
     readonly property real room: (Plan.way === "again" ? Plan.disk?.glos : Plan.disk?.free) ?? 0
     readonly property real mine: Plan.disk ? room / Plan.disk.size : 0
     title: "Where should GlOS go?"
-    sub: Plan.away ? "GlOS can only be installed when the computer was started from the GlOS USB stick." : !Plan.looked ? "Looking at the disks\u2026" : Plan.disks.length === 0 ? "No disk was found that GlOS could go on." : !Plan.disk ? "This computer has more than one disk. Pick the one for GlOS." : Plan.disk.holds === "windows" ? Plan.again ? "Windows and GlOS are on this disk. Choose what happens." : "Windows is on this disk. " + (Plan.fits ? "You can keep it." : "To keep it, make room for GlOS in Windows first.") : "Pick what happens to the disk."
+    sub: Plan.away ? "GlOS can only be installed when the computer was started from the GlOS USB stick." : !Plan.looked ? "Looking at the disks\u2026" : Plan.disks.length === 0 ? "No disk was found that GlOS could go on." : !Plan.disk ? "This computer has more than one disk. Pick the one for GlOS." : hand.active ? hand.item?.sub ?? "" : Plan.disk.holds === "windows" ? Plan.again ? "Windows and GlOS are on this disk. Choose what happens." : "Windows is on this disk. " + (Plan.fits ? "You can keep it." : "To keep it, make room for GlOS in Windows first.") : "Pick what happens to the disk."
     Component.onCompleted: Plan.look()
 
     Row {
@@ -57,7 +57,7 @@ InstallPage {
             onPicked: value => Plan.disk = Plan.disks.find(d => d.mark === value)
         }
         Column {
-            visible: Plan.disk !== null && Plan.way !== ""
+            visible: Plan.disk !== null && Plan.way !== "" && Plan.way !== "hand"
             width: parent.width
             spacing: 11
             Item {
@@ -89,6 +89,13 @@ InstallPage {
                 PageText { id: warn; x: 16; y: 12; width: parent.width - 32; size: 14; color: Tone.night ? "#ffe2ad" : "#4f3000"; text: Plan.loss + " Copy anything you want to keep to another disk first." }
             }
         }
+    }
+    Loader {
+        id: hand
+        active: Plan.way === "hand" && Plan.disk !== null
+        y: ways.tall + (Plan.disks.length > 1 ? 74 : 20)
+        width: parent.width; height: parent.height - y
+        source: "InstallHand.qml"
     }
     Column {
         y: ways.tall + (Plan.disks.length > 1 ? 82 : 30)

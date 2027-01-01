@@ -34,7 +34,7 @@ public:
     Q_INVOKABLE void emptyTrash();
     Q_INVOKABLE void rename(const QString &path, const QString &name);
     Q_INVOKABLE void makeFolder(const QString &folder);
-    Q_INVOKABLE void unpack(const QString &path);
+    Q_INVOKABLE void unpack(const QString &path, const QStringList &chosen = {}); // all of it, or only these things in it
     Q_INVOKABLE void pack(const QStringList &paths);
     Q_INVOKABLE void undo();
     Q_INVOKABLE void cancel();

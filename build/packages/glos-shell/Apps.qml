@@ -19,7 +19,7 @@ Singleton {
         { name: "System monitor", icon: "monitor", hue: "#2dd787", ids: ["glos-monitor"], run: ["glos-monitor"], words: "task manager memory processor", does: "Speed and memory" },
         { name: "Calculator", icon: "calculator", hue: "#7d9bd7", ids: ["glos-calculator"], run: ["glos-calculator"], words: "sum maths", does: "Quick sums" },
         { name: "Scan", icon: "scan", hue: "#37c8ee", ids: ["glos-scan"], run: ["glos-scan"], words: "scanner copy paper document", does: "Scanning paper" },
-        { name: "App store", icon: "store", hue: "#23a0ff", ids: ["io.github.kolunmi.Bazaar"], run: ["bazaar"], words: "install software download bazaar flathub flatpak", does: "Getting new apps" },
+        { name: "App store", icon: "store", hue: "#23a0ff", ids: ["io.github.kolunmi.Bazaar"], run: ["/usr/lib/glos/glos-store"], words: "install software download bazaar flathub flatpak", does: "Getting new apps" },
         { name: "Help", icon: "help", hue: "#2fb4ea", ids: ["glos-help"], run: ["glos-settings", "Help"], words: "questions answers manual support how learn problem", does: "Questions and answers" },
         { name: "Steam", theme: "steam", hue: "#6ea8e6", ids: ["steam"], run: ["steam"], words: "play games proton", does: "Playing games" }
     ].filter(a => a.name !== "Steam" || steamHere).map(a => Object.assign(a, { key: a.ids[0] }))
@@ -128,9 +128,11 @@ Singleton {
         if (app.run) {
             note(app);
             if (app.name === "Steam") steam.running = true;
+            Desk.opening(app.ids?.[0] ?? app.name);
             Quickshell.execDetached(app.run);
         } else if (app.entry) {
             note(app);
+            Desk.opening(app.entry.id);
             app.entry.execute();
         } else {
             soon(app.name, app.icon);
@@ -150,6 +152,7 @@ Singleton {
     function soon(name: string, icon: string): void { Notices.tell(name + " is not here yet", "It will be added in a later stage of GlOS.", icon, "") }
     function openPath(path: string, folder: bool): void {
         Desk.close();
+        Desk.opening("");
         if (folder) note(named("Files"));
         else if (path.endsWith(".desktop")) { Quickshell.execDetached(["/usr/lib/glos/glos-link", path]); return; }
         // gio knows more kinds of files than xdg-open, which gives those it does not know to Firefox.

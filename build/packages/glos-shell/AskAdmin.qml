@@ -10,12 +10,29 @@ Scope {
     PolkitAgent { id: agent }
     Binding { target: Desk; property: "asking"; value: agent.isActive }
     readonly property var flow: agent.flow
-    readonly property bool refused: flow?.failed ?? false
-    onRefusedChanged: if (refused) Sounds.play("no")
+    // The person's own password is tried without Enter once all of it is typed, as at the lock (Welcome.qml, Quick.qml).
+    readonly property bool own: flow?.selectedIdentity?.string === Machine.login
+    property int long: 0 // how long the password is that is being tried
+    property string tried: "" // it went off without Enter
+    property bool again: false // Enter was pressed meanwhile
+    property bool silent: false // somebody was still typing, so nothing was wrong
+    function send(): void { if (!waits || word.text === "") return; silent = false; long = word.text.length; flow.submit(word.text); }
+    onFlowChanged: { tried = ""; again = silent = false; long = 0; }
+    Connections {
+        target: ask.flow
+        function onAuthenticationSucceeded() { if (ask.own && ask.long > 0) Quick.learn(ask.long) }
+        function onAuthenticationFailed() {
+            ask.silent = ask.tried !== "" && word.text !== ask.tried;
+            if (ask.tried !== "") Quick.miss();
+            ask.tried = "";
+            if (!ask.silent) { ask.again = false; word.text = ""; Sounds.play("no"); }
+        }
+    }
+    Timer { id: pause; interval: 120; onTriggered: if (ask.own && ask.waits && ask.tried === "" && word.text.length === Quick.length) { ask.tried = word.text; ask.send(); } }
     // Somebody without a password is never really asked, so then it stays silent.
     readonly property bool waits: agent.isActive && (flow?.isResponseRequired ?? false)
     property bool asked: false
-    onWaitsChanged: if (waits && !asked) { asked = true; Sounds.play("ask"); }
+    onWaitsChanged: if (waits && !asked) { asked = true; Sounds.play("ask"); } else if (waits && again) { again = false; go.used(); }
     Connections { target: agent; function onIsActiveChanged() { if (!agent.isActive) ask.asked = false } }
     // In plain words for what GlOS itself asks. Other programs bring their own sentence.
     readonly property string what: /^net\.reactivated\.fprint/.test(flow?.actionId ?? "") ? "Then your fingers can be changed." : flow?.actionId === "org.glos.admin" ? "GlOS wants to change something for the whole computer." : flow?.message ?? ""
@@ -62,20 +79,22 @@ Scope {
                     path: Icons.lock
                     secret: !(ask.flow?.responseVisible ?? false)
                     hint: "Password"
-                    onAccepted: go.used()
+                    property int had: 0
+                    onTextChanged: { if (text.length > had && text.length === Quick.length) pause.restart(); else pause.stop(); had = text.length; }
+                    onAccepted: if (ask.tried !== "") ask.again = true; else go.used()
                     onEscaped: ask.flow?.cancelAuthenticationRequest()
                 }
                 PageText {
                     width: parent.width
                     visible: text !== ""
                     color: Tone.wrong
-                    text: ask.flow?.failed ? "That was not the right password. Try again." : ask.flow?.supplementaryIsError ? ask.flow.supplementaryMessage : ""
+                    text: ask.flow?.failed && !ask.silent ? "That was not the right password. Try again." : ask.flow?.supplementaryIsError ? ask.flow.supplementaryMessage : ""
                 }
                 Row {
                     anchors.right: parent.right
                     spacing: 8
                     PageButton { height: 32; name: "Cancel"; onUsed: ask.flow?.cancelAuthenticationRequest() }
-                    PageButton { id: go; height: 32; blue: true; name: "Continue"; enabled: word.text !== "" && (ask.flow?.isResponseRequired ?? false); onUsed: if (enabled) { ask.flow.submit(word.text); word.text = ""; } }
+                    PageButton { id: go; height: 32; blue: true; name: "Continue"; enabled: word.text !== "" && (ask.flow?.isResponseRequired ?? false); onUsed: if (enabled) { ask.send(); word.text = ""; } }
                 }
             }
         }

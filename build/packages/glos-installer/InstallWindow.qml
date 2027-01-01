@@ -36,7 +36,7 @@ AppWindow {
         sure.show("Erase this disk and install GlOS?", (Plan.disk.name || "The disk") + ", " + Plan.gb(Plan.disk.size) + ". " + Plan.loss + " This cannot be undone.",
             [{ name: "Cancel" }, { name: "Erase and install", blue: true, go: () => Plan.install() }]);
     }
-    function back(): void { if (running) return; if (Plan.step === 2 && Plan.way === "hand") { Plan.way = ""; return; } if (Plan.step > 0) Plan.step -= 1; else Plan.at = "hello" }
+    function back(): void { if (running) return; if (Plan.step > 0) Plan.step -= 1; else Plan.at = "hello" }
     readonly property bool frameReady: !sure.open
     function settle(): void { if (running) return; if (page.item?.start) page.item.start.forceActiveFocus(); else { onward.focus = false; onward.forceActiveFocus(); } } // so Enter alone goes on. A button that was off keeps a dead focus, so it lets go first
     onVisibleChanged: if (visible) Qt.callLater(settle)
@@ -101,7 +101,7 @@ AppWindow {
             fragmentShader: "qrc:/glos/cut.frag.qsb"
         }
         onLoaded: Qt.callLater(win.settle)
-        source: "Install" + (win.running ? "Run" : Plan.step === 2 && Plan.way === "hand" && Plan.disk ? "Hand" : Plan.steps[Plan.step]) + ".qml"
+        source: "Install" + (win.running ? "Run" : Plan.steps[Plan.step]) + ".qml"
     }
     Ask { id: sure; parent: win.contentItem; careful: true; clear: true }
 }

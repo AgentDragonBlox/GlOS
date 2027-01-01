@@ -78,7 +78,7 @@ Item {
                 else if (part === "move") Shelf.pressed(kind, Qt.point((mouse.x - room) / scaled, (mouse.y - room) / scaled));
             }
             onCanceled: { start = null; dragged = false; Shelf.moving = null; gone.restart() }
-            onWheel: wheel => Shelf.rolled(kind, wheel.angleDelta.y > 0 ? 1 : -1)
+            onWheel: wheel => { const n = Roll.level(wheel); if (n) Shelf.rolled(kind, n > 0 ? 1 : -1) }
         }
     }
 }

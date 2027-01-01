@@ -1,0 +1,56 @@
+#!/bin/bash
+# Which side of the screen is up, for laptops that are tablets too. Says "sensor" once there is one, and then normal, left-up,
+# bottom-up or right-up at each change. The sensor service says it mostly, but with some laptops it stays silent
+# although their sensor works. So this looks at the sensor itself as well: each second while the service says nothing, and otherwise now and then.
+at=${GLOS_TILT_AT:-/sys/bus/iio/devices} # the tests have their own
+side= spoken= sensor= now= m=(1 0 0 0 1 0 0 0 1) doubt=0 turn=0
+find() { # the sensor in the screen: some have a second one under the keyboard
+	local d f says rows
+	sensor=
+	for d in "$at"/iio:device*; do
+		[[ -r $d/in_accel_x_raw && -r $d/in_accel_y_raw && -r $d/in_accel_z_raw ]] || continue
+		says=$(cat "$d"/{label,location,in_accel_label} 2>/dev/null)
+		[[ $says != *base* ]] || continue
+		sensor=$d; break
+	done
+	[[ -n $sensor ]] || return 1
+	# It may sit turned in the lid. Then somebody has written down how.
+	rows=$(cat "$sensor"/in_accel_mount_matrix "$sensor"/in_mount_matrix "$sensor"/mount_matrix 2>/dev/null | head -n 1)
+	f=$(udevadm info -q property --property=ACCEL_MOUNT_MATRIX --value -p "$(realpath "$sensor")" 2>/dev/null); rows=${f:-$rows}
+	read -ra f < <(tr ',;' '  ' <<<"$rows" | awk 'NF == 9 { for (i = 1; i <= 9; i++) printf "%d ", $i * 100 }')
+	[[ ${#f[@]} != 9 ]] || m=("${f[@]}")
+	echo sensor
+}
+feel() { # sets "now" to the side that is up, or to nothing when it lies flat
+	local r x y z a b c
+	now=
+	for r in x y z; do read -r "$r" <"$sensor/in_accel_${r}_raw" || return 1; done 2>/dev/null
+	[[ $x$y$z =~ ^[0-9-]+$ && "$x$y$z" != 000 ]] || return 1
+	a=$((m[0] * x + m[1] * y + m[2] * z)) b=$((m[3] * x + m[4] * y + m[5] * z)) c=$((m[6] * x + m[7] * y + m[8] * z))
+	while ((a > 100000 || a < -100000 || b > 100000 || b < -100000 || c > 100000 || c < -100000)); do a=$((a / 10)) b=$((b / 10)) c=$((c / 10)); done
+	# More than 35 degrees from lying flat, the same limit as the service has.
+	if ((100 * b * b > 49 * (a * a + c * c))); then ((b < 0)) && now=normal || now=bottom-up
+	elif ((100 * a * a > 49 * (b * b + c * c))); then ((a < 0)) && now=right-up || now=left-up; fi
+}
+tell() { [[ -z $1 || $1 == "$side" ]] || { side=$1; echo "$1"; }; }
+
+start() { exec 3< <(exec monitor-sensor --accel 2>/dev/null); }
+start
+while :; do
+	if read -r -t 1 -u 3 line; then
+		[[ $line != *"Has accelerometer"* ]] || echo sensor
+		if [[ $line =~ orientation[^:]*:\ *([a-z-]+) && ${BASH_REMATCH[1]} != undefined ]]; then spoken=${BASH_REMATCH[1]} doubt=0; tell "$spoken"; fi
+		continue
+	elif (($? <= 128)); then # it has ended, and may have better luck later
+		sleep 1
+		((turn % 30 != 9)) || start
+	fi
+	((++turn))
+	[[ -z $spoken ]] || ((turn % 5 == 0 || doubt)) || continue
+	if [[ -z $sensor ]]; then ((turn < 20 || turn % 30 == 0)) && find || continue; fi # it may wake up late
+	feel || { sensor=; continue; }
+	# What the sensor says itself counts when the service keeps saying something else.
+	if [[ -z $spoken ]]; then tell "$now"
+	elif [[ -n $now && $now != "$side" ]]; then ((++doubt < 3)) || { spoken= doubt=0; tell "$now"; }
+	else doubt=0; fi
+done

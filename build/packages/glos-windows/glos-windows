@@ -150,7 +150,12 @@ go() { # what to run, for "inside"
 	local line box start=$SECONDS turn=0 last= opening=
 	exec {lock}>"$home/lock" {alive}>"$home/alive" {ask}<>"$home/pipes/ask" {out}<>"$home/pipes/out"
 	flock "$lock"
-	if ! flock -n "$alive"; then words "$@" >&"$ask"; [[ -z ${wait:-} ]] || echo busy; return 0; fi
+	if ! flock -n "$alive"; then
+		local before; before=$(windows)
+		words "$@" >&"$ask"; exec {lock}>&- {ask}>&- {out}>&-
+		[[ $1 == setup ]] || again "$before" "$2"
+		exit 0
+	fi
 	while read -r -t 0.01 -u "$ask" line; do :; done # of a time that ended badly
 	while read -r -t 0.01 -u "$out" line; do :; done
 	words "$@" >&"$ask"
@@ -189,6 +194,31 @@ quit() { # ends whatever runs in this place. "alive" stays locked until this scr
 	pipes "$home"
 	exec {alive}>"$home/alive" {ask}<>"$home/pipes/ask"
 	if ! flock -n "$alive"; then words stop >&"$ask"; flock -w 20 "$alive" || fail "It is still running."; fi
+}
+windows() { # those of this place that are on the screen, the one used last first: address, class
+	local p; declare -A ours
+	timeout 2 hyprctl clients 2>/dev/null | awk '/^Window / { a = $2 } $1 == "class:" { c = tolower($2) } $1 == "pid:" { p = $2 } $1 == "focusHistoryID:" { print $2, p, "0x" a, c }' | sort -n |
+		while read -r _ p a c; do
+			[[ -n ${ours[$p]:-} ]] || { grep -qzxF "GLOS_PLACE=$home" "/proc/$p/environ" 2>/dev/null && ours[$p]=yes || ours[$p]=no; }
+			[[ ${ours[$p]} == no ]] || echo "$a $c"
+		done
+}
+# It was open already, and has been asked once more. Many then show the window that they have, some open another, and some do nothing at all.
+# So its own window comes to the front now, and a new one is waited for only when it has none.
+again() { # the windows from before, what was asked for
+	local class line turn front=
+	class=$(basename "$2" | tr '[:upper:]' '[:lower:]')
+	[[ -z ${number:-} ]] || class=$(sed -n 's/^StartupWMClass=//p' "$apps/glos-windows-${home##*/}-$number.desktop" 2>/dev/null)
+	while read -r line; do [[ -n $class && ${line#* } == "$class" ]] && { front=${line% *}; break; }; done <<<"$1"
+	for ((turn = 0; turn < 60 && ! ${#front}; turn++)); do
+		sleep 0.5
+		while read -r line; do [[ -z $line || $1 == *"${line% *}"* ]] || { front=${line% *}; break; }; done < <(windows)
+		((turn < 12)) || [[ -n $front || -z $1 ]] || { front=${1%%$'\n'*}; front=${front% *}; } # another app of the same place
+		flock -n "$home/alive" true && break # it has ended
+	done
+	[[ $front =~ ^0x[0-9a-f]+$ ]] || return 1
+	hyprctl eval "glos_back(\"$front\")" >/dev/null 2>&1
+	shown=1; echo shown
 }
 seen() { # whether a window of this place is on the screen. Then there is no need to say that it is opening
 	local p

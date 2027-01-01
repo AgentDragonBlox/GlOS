@@ -20,14 +20,14 @@ PanelWindow {
 
     // As far as the gap between the bars goes. What does not fit can be scrolled to.
     readonly property int step: 42
-    readonly property int room: Math.floor(((screen?.width ?? 1440) - 24 - Windows.barWide - 12 - 279 - (Fold.handy ? 33 : 0) - (Boards.second ? 33 : 0)) / 3) * 3
+    readonly property int room: Math.floor(((screen?.width ?? 1440) - 24 - Windows.barWide - 12 - 279 - Desk.cell - (Fold.handy ? 33 : 0) - (Boards.second ? 33 : 0)) / 3) * 3
     readonly property int full: Math.max(60, Math.min(room, Math.ceil((apps.length * step + 18) / 3) * 3))
     readonly property rect bar: Qt.rect(21, 22, wide ? full : 60, 60)
 
     visible: Desk.there && apps.length > 0
     screen: Desk.here
     anchors { right: true; bottom: true }
-    margins.right: 264 + (Fold.handy ? 33 : 0) + (Boards.second ? 33 : 0)
+    margins.right: 264 + Desk.cell + (Fold.handy ? 33 : 0) + (Boards.second ? 33 : 0)
     margins.bottom: Desk.down ? -implicitHeight : 0
     implicitWidth: bar.width + 36
     implicitHeight: 102
@@ -75,7 +75,7 @@ PanelWindow {
         HoverHandler { id: over }
         function from(x: real): real { return panel.margins.right + 15 + width - x } // from the right side of the screen
         function tell(app: var, x: real): void { Desk.tip = { at: (panel.screen?.width ?? 1440) - from(x), name: app ? Desk.nameOf(app) : panel.apps.map(a => Desk.nameOf(a)).slice(0, 4).join(", ") + (panel.apps.length > 4 ? " and more" : ""), app: panel, windows: [] } }
-        function use(app: var, x: real): void { Desk.tip = null; if (app.onlyMenu) Desk.ask("app", from(x), app); else { Desk.close(); app.activate(); panel.wide = false; } }
+        function use(app: var, x: real): void { Desk.tip = null; if (app.onlyMenu) Desk.ask("app", from(x), app); else { Desk.close(); Desk.opening(app.id ?? ""); app.activate(); panel.wide = false; } }
 
         Light {
             anchors.fill: parent

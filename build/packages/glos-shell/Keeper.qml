@@ -45,6 +45,8 @@ Scope {
     // ---- The sign-in screen looks like the person who signs in.
     readonly property var self: ["/usr/lib/glos/glos-people", "show", Look.glass, String(Look.night), Settings.all.keyboard ?? "us", Settings.all.face ?? "", Settings.all.wallpaper ?? ""]
     onSelfChanged: selfPace.restart()
+    onQuickChanged: Quickshell.execDetached(["/usr/lib/glos/glos-people", "quick", String(quick)])
+    readonly property bool quick: Settings.all.quickSignIn ?? true
     Timer { id: selfPace; running: true; interval: 1500; onTriggered: { Quickshell.execDetached(keeper.self); Fingers.look(); } }
 
     // ---- Battery: a word at 15%. At 5%, and just before the computer sleeps, it also shows over a full screen and stays until the charger is in.
@@ -116,7 +118,7 @@ Scope {
     }
 
     // ---- Mouse, keyboard and screen
-    readonly property string hands: [Settings.all.pointerSpeed ?? 50, Settings.all.tapClick ?? true, Settings.all.naturalScroll ?? false, `"${(Settings.all.keyboard ? Boards.now : "").replace(/[^\w:-]/g, "")}"`].join(", ")
+    readonly property string hands: [Settings.all.pointerSpeed ?? 50, Settings.all.tapClick ?? true, Settings.all.naturalScroll ?? false, `"${(Settings.all.keyboard ? Boards.now : "").replace(/[^\w:-]/g, "")}"`, Settings.all.padScroll ?? true].join(", ")
     onHandsChanged: Desk.tell(`glos_hands(${hands})`)
     readonly property string screen: ["mainScreen", "screenWay", "screens", "screenMode"].map(k => `"${(Settings.all[k] ?? "").replace(/[^\w .|;@-]/g, "")}"`).join(", ") + `, ${Number(Settings.all.screenSize ?? 1) || 1}`
     onScreenChanged: Desk.tell(`glos_screen(${screen})`)
@@ -195,6 +197,9 @@ Scope {
     }
     Timer { interval: 2000; running: true; onTriggered: Quickshell.execDetached(["/usr/lib/glos/glos-starts", "run"]) } // what opens by itself, once in a session. The tray is there by now.
     Process { id: installed; property bool yes: false; running: !Settings.all.offeredApps; command: ["test", "!", "-d", "/run/glos-live"]; onExited: code => yes = code === 0 } // not while trying GlOS from a stick
+    // The App store has its list before anybody opens it the first time.
+    Process { id: store; property bool has: false; command: ["/usr/lib/glos/glos-store", "ready"]; onExited: code => has = code === 0 }
+    Timer { interval: 15000; repeat: true; running: !store.has && Machine.online && Machine.wires; onTriggered: { interval = 300000; store.running = true; } }
     // Once for each person, a while after they first signed in and when there is internet: which apps would they like?
     Timer {
         interval: 25000; repeat: true

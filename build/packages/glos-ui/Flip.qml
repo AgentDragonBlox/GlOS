@@ -23,5 +23,5 @@ Press {
         drop: Qt.vector3d(1, 4, 0.45)
         Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
     }
-    Rectangle { anchors { fill: parent; margins: -3 } radius: height / 2; color: "transparent"; border { width: 2; color: "#4aa8ee" } visible: flip.activeFocus }
+    Rectangle { anchors { fill: parent; margins: -1.5 } radius: height / 2; color: "transparent"; border { width: 2; color: "#4aa8ee" } visible: flip.activeFocus }
 }

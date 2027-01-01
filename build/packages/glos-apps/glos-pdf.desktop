@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PDF viewer
+Comment=Read, search and print PDF documents
+Exec=glos-pdf %f
+Icon=/usr/share/glos/shell/icons/pic-file-pdf.png
+Categories=Office;Viewer;
+StartupWMClass=glos-pdf
+NoDisplay=true
+MimeType=application/pdf;

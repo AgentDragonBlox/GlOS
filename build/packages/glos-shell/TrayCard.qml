@@ -89,7 +89,7 @@ MenuWindow {
                 if (!e.text) continue;
                 all[all.length - 1].rows.push({ name: e.text, icon: e.icon, off: !e.enabled, tick: e.checkState === Qt.Checked, more: e.hasChildren, go: () => { if (e.hasChildren) { own.deeper = [...own.deeper, e]; return; } Desk.close(); e.triggered(); } });
             }
-            if (!app.hasMenu) all[0].rows.push({ name: "Open", path: Icons.ahead, go: () => { const a = app; Desk.close(); a.activate(); } });
+            if (!app.hasMenu) all[0].rows.push({ name: "Open", path: Icons.ahead, go: () => { const a = app; Desk.close(); Desk.opening(a.id ?? ""); a.activate(); } });
             return all.filter(g => g.rows.length);
         }
     }

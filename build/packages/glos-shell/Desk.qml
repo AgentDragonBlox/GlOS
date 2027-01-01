@@ -73,7 +73,10 @@ Singleton {
 
     // The right bar has one more button on a laptop that is folded back: the keyboard on the screen.
     // Apps that go on in the background float beside it in a drop of their own.
-    readonly property int trayWide: 268 + (Fold.handy ? 33 : 0) + (Boards.second ? 33 : 0) + (behind.length ? 71 : 0)
+    // How much wider than a picture the battery in the right bar is. In threes, so the bar ends on a whole dot of the screen.
+    readonly property bool cellSays: Settings.all.barCharge ?? true
+    readonly property int cell: !Machine.hasBattery ? 0 : !cellSays ? 9 : Machine.charging ? 24 : 15
+    readonly property int trayWide: 268 + cell + (Fold.handy ? 33 : 0) + (Boards.second ? 33 : 0) + (behind.length ? 71 : 0)
     readonly property var behind: Settings.all.trayDrop ?? true ? SystemTray.items.values.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b))) : []
     function nameOf(app: var): string { return app.title || app.tooltipTitle || app.id }
     property bool typing: false // that keyboard is open
@@ -246,10 +249,16 @@ Singleton {
 
     // Hyprland's own words, for what Quickshell has no button for.
     function tell(lua: string): void { Quickshell.execDetached(["hyprctl", "eval", lua]) }
+    function opening(name: string): void { tell(`glos_opening("${name.replace(/[^\w.-]/g, "")}")`) } // its window may come forward when it asks
 
     GlobalShortcut { appid: "glos"; name: "start"; description: "Open the start menu"; onReleased: desk.toggle("start") } // the key alone, so on letting go
     GlobalShortcut { appid: "glos"; name: "find"; description: "Search"; onPressed: desk.toggle("find") }
     GlobalShortcut { appid: "glos"; name: "control"; description: "Open the Control Centre"; onPressed: desk.toggle("control") }
+    GlobalShortcut { appid: "glos"; name: "power"; description: "The power button"; onPressed: pressed.restart() }
+    property real woke: 0 // the press that wakes the computer does not send it back to sleep
+    Timer { id: pressed; interval: 400; onTriggered: { const does = Settings.all.powerKey ?? (Machine.virtual ? "off" : "sleep"); if (does !== "none" && Date.now() - desk.woke > 4000) desk.power(does); } }
+    GlobalShortcut { appid: "glos"; name: "brighter"; description: "Brighter screen"; onPressed: Machine.stepBrightness(1) }
+    GlobalShortcut { appid: "glos"; name: "dimmer"; description: "Darker screen"; onPressed: Machine.stepBrightness(-1) }
     GlobalShortcut { appid: "glos"; name: "lock"; description: "Lock the screen"; onPressed: desk.lock() }
     GlobalShortcut { appid: "glos"; name: "desktop"; description: "Show the desktop"; onPressed: Windows.showDesktop() }
     GlobalShortcut { appid: "glos"; name: "windows"; description: "Show the open windows"; onPressed: desk.view ? desk.leaveView("") : desk.showWindows(Settings.all.view ?? "flat") }

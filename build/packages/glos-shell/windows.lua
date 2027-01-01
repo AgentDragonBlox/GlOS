@@ -475,6 +475,18 @@ hl.on("window.open", function(w)
     if tiled then about(w).own, about(w).ownOn = box(w), w.monitor and w.monitor.name; arrange() end
     soon(look)
 end)
+-- An app that is open already shows what it was given in the window it has, which may lie under others or be put away. It asks to come
+-- forward, and may when the person just opened something, or when it is a browser: those only ask when they are given a page. Others,
+-- such as a chat with a new message, stay where they are.
+local opening = { at = 0, name = "" }
+function glos_opening(name) opening = { at = os.time(), name = (name or ""):lower() } end
+hl.on("window.urgent", function(w)
+    if not w or view then return end
+    local class, since = (w.class or ""):lower(), os.time() - opening.at
+    local meant = opening.name ~= "" and class ~= "" and (opening.name:find(class, 1, true) or class:find(opening.name, 1, true))
+    local browser = class:find("firefox") or class:find("chrom") or class:find("browser") or class:find("vivaldi") or class:find("opera") or class:find("librewolf") or class:find("^zen") or class:find("epiphany") or class:find("microsoft%-edge")
+    if browser or since <= (meant and 20 or 4) then glos_back(w.address) end
+end)
 hl.on("window.close", function(w)
     if not w then return end
     for i = #order, 1, -1 do if order[i] == w.address then table.remove(order, i) end end

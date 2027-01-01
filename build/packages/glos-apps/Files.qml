@@ -123,11 +123,14 @@ AppWindow {
     // ---- Doing things
     property string naming: ""
     property string note: ""
+    function packed(path: string): bool { return /\.(zip|7z|rar|tar|t?gz|xz|zst|bz2)$/i.test(path) }
+    property bool unpacking: false
+    function unpack(path: string, names: var): void { unpacking = true; Mover.unpack(path, names); }
     function open(path: string): void {
         if (trash) { ask.show("Put it back first", "Things in the trash cannot be opened.", [{ name: "Leave it" }, { name: "Put back", blue: true, go: () => Mover.putBack([path]) }]); return; }
         if (folder.isFolder(path)) { go(path); return; }
         if (picking) { settle(); return; }
-        if (/\.(zip|7z|rar|tar|t?gz|xz|zst|bz2)$/i.test(path)) { Mover.unpack(path); return; }
+        if (packed(path)) { inside.show(path); return; }
         if (Computer.open(path)) return;
         const get = [[/\.(docx?|dotx?|odt|rtf|xlsx?|ods|csv|pptx?|ppsx?|odp|pages|numbers|wps)$/i, "LibreOffice", "org.libreoffice.LibreOffice"], [/\.(epub|mobi|azw3?|fb2)$/i, "calibre", "com.calibre_ebook.calibre"], [/\.(psd|xcf)$/i, "GIMP", "org.gimp.GIMP"], [/\.kra$/i, "Krita", "org.kde.krita"], [/\.blend$/i, "Blender", "org.blender.Blender"], [/\.torrent$/i, "qBittorrent", "org.qbittorrent.qBittorrent"]].find(g => g[0].test(path));
         if (get) ask.show("Get " + get[1] + "?", "It opens this kind of file, and it is free. You hear when it is ready.", [{ name: "Cancel" }, { name: "Get it", blue: true, go: () => Computer.start(["/usr/lib/glos/glos-get", "get", get[2]]) }]);
@@ -165,6 +168,8 @@ AppWindow {
             if (made.length) folder.show(made.filter(p => p.split("/").slice(0, -1).join("/") === folder.path));
             if (win.fresh.length && made.length === 1 && !problem) win.naming = made[0];
             win.fresh = [];
+            if (win.unpacking && made.length && !problem) win.say("Unpacked. " + (made.length === 1 ? "It is \u201c" + made[0].split("/").pop() + "\u201d, next to the packed file." : "The " + made.length + " things are next to the packed file."));
+            win.unpacking = false;
             if (problem && problem !== "Stopped.") win.say(problem);
         }
     }
@@ -208,6 +213,7 @@ AppWindow {
         const path = folder.whole(said[show ? 1 : 0] ?? "");
         if (show && path) { change({ at: path.split("/").slice(0, -1).join("/") || "/" }); folder.show([path]); }
         else if (path && (["computer:", "network:"].includes(path) || folder.isFolder(path))) change({ at: path });
+        else if (path) { change({ at: path.split("/").slice(0, -1).join("/") || "/" }); folder.show([path]); if (packed(path)) { inside.show(path); return; } } // a packed file, opened from elsewhere
         desk.forceActiveFocus();
     }
 
@@ -222,7 +228,7 @@ AppWindow {
         return [{ name: "Open", go: () => openPicked() }, { name: "Open in a new tab", off: !dir, go: () => newTab(one) }, ...apps.map(a => ({ name: "Open with " + a.name, go: () => Computer.openWith(one, a.id, false) })), { name: "Quick Look", key: "Space", off: many || dir, go: () => look.show(one) },
             { name: "Cut", key: "Ctrl+X", line: true, go: () => hold(true) }, { name: "Copy", key: "Ctrl+C", go: () => hold(false) }, { name: "Paste into it", off: !dir || !Mover.held().paths?.length, go: () => { const h = Mover.held(); bring(h.paths, one, !h.cut, () => { if (h.cut) Mover.letGo(); }); } },
             ...phonesNear.map(p => ({ name: "Send to " + p.name, off: chosen.some(f => folder.isFolder(f)), go: () => { Computer.start(["/usr/lib/glos/glos-phone", "send", p.id, ...chosen]); win.say("On its way to " + p.name + "."); } })), ...(one && backs && one.startsWith(home + "/") ? [{ name: "Earlier versions", go: () => earlier(one) }] : []),
-            { name: "Rename", key: "F2", line: true, off: many, go: () => naming = one }, { name: "Pack into one file", go: () => Mover.pack(chosen) }, { name: "Print", key: "Ctrl+P", off: !printable, go: () => Computer.start(["glos-print", ...chosen]) }, { name: "Use as wallpaper", off: !sel?.photo, go: () => Settings.set("wallpaper", one) },
+            { name: "Rename", key: "F2", line: true, off: many, go: () => naming = one }, ...(one && packed(one) ? [{ name: "Unpack here", go: () => unpack(one, []) }] : []), { name: "Pack into one file", go: () => Mover.pack(chosen) }, { name: "Print", key: "Ctrl+P", off: !printable, go: () => Computer.start(["glos-print", ...chosen]) }, { name: "Use as wallpaper", off: !sel?.photo, go: () => Settings.set("wallpaper", one) },
             { name: "Move to trash", key: "Delete", line: true, go: () => throwAway(chosen) }];
     }
 
@@ -269,7 +275,7 @@ AppWindow {
             property bool typing: false
             visible: !win.slim || !win.finding
             x: win.paneLeft; y: 11
-            width: win.width - x - (win.slim ? 186 : 330); height: 30
+            width: win.width - x - (win.slim ? 186 : 330) - (clear.visible ? clear.width + 8 : 0); height: 30
             Slab { anchors.fill: parent; radius: 15; high: Tone.field; dent: Qt.vector3d(1, 3, 0.22) }
             MouseArea { anchors.fill: parent; onClicked: way.typing = true }
             Image { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 21; height: 21; sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; source: "file:///usr/share/glos/shell/icons/pic-" + (folder.about(win.at).picture || "folder-blue") + ".png" }
@@ -312,6 +318,7 @@ AppWindow {
                 onAccepted: { const p = text.trim().replace(/^~/, win.home).replace(/(.)\/+$/, "$1"); desk.forceActiveFocus(); folder.isFolder(p) ? win.go(p) : win.say("There is no folder at \u201c" + text.trim() + "\u201d."); }
             }
         },
+        GlassButton { id: clear; visible: win.trash && folder.count > 0 && !win.picking && way.visible; x: way.x + way.width + 8; y: 11; name: "Empty trash"; onUsed: win.empty() },
         Field {
             id: search
             visible: !win.slim || win.finding
@@ -863,5 +870,6 @@ AppWindow {
     Ask { id: ask; parent: win.contentItem; onAsked: Own.toFront() }
     NetAsk { id: who; parent: win.contentItem; onAsked: Own.toFront(); onAnswered: (user, password) => net.answered(user, password); onRefused: net.doing = "" }
     Unlock { id: unlock; parent: win.contentItem; onAsked: Own.toFront() }
+    PackSheet { id: inside; parent: win.contentItem; tell: n => folder.sizeWord(n); onAsked: Own.toFront(); onWanted: names => win.unpack(file, names); onShowed: file => { if (!Computer.open(file)) win.say("No app here can open this kind of file."); } onSaid: problem => win.say(problem) }
     VolumeSheet { id: volume; parent: win.contentItem; tell: n => folder.sizeWord(n) }
 }

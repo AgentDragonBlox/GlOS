@@ -48,7 +48,7 @@ FocusScope {
             width: parent.width - 48
             spacing: 12
             PageText { width: parent.width; size: 16; strong: true; text: sheet.name + " is locked" }
-            Field { id: word; enabled: !sheet.busy; width: parent.width; height: 34; onPage: true; path: ""; hint: "Password or recovery key"; secret: true; onAccepted: sheet.go(); onEscaped: sheet.close() }
+            Field { id: word; enabled: !sheet.busy; width: parent.width; height: 34; onPage: true; path: ""; hint: "Password or recovery key"; secret: true; onTextChanged: if (/^\d{6}(-?\d{6}){7}$/.test(text)) Qt.callLater(sheet.go); onAccepted: sheet.go(); onEscaped: sheet.close() } // a recovery key always has 48 digits
             PageText { visible: sheet.wrong; width: parent.width; color: Tone.wrong; text: "That is not the right one." }
             Row {
                 anchors.right: parent.right
