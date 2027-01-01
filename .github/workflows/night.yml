@@ -54,9 +54,10 @@ jobs:
           GLOS_ROBOT: ${{ secrets.GLOS_ROBOT }}
         run: |
           install -m600 /dev/stdin "$RUNNER_TEMP/robot.asc" <<<"$GLOS_ROBOT"
+          before=(); [ ! -d last ] || before=(-e GLOS_LAST=/glos/last)
           sudo docker run --rm --privileged \
             -v "$PWD:/glos" -v /mnt/robot:/var/tmp/glos-robot -v /mnt/cache:/var/cache/pacman/pkg -v "$RUNNER_TEMP/robot.asc:/robot.asc:ro" \
-            -e GLOS_ROBOT=/robot.asc -e GLOS_PLACE="https://github.com/$GH_REPO/releases/download/day-%" $([ ! -d last ] || echo -e GLOS_LAST=/glos/last) \
+            -e GLOS_ROBOT=/robot.asc -e GLOS_PLACE="https://github.com/$GH_REPO/releases/download/day-%" "${before[@]}" \
             glos-arch bash -c 'pacman -Syu --noconfirm --needed arch-install-scripts btrfs-progs gnupg curl python >/dev/null && bash /glos/build/robot/night.sh'
       - name: Tell what happened
         if: always()
