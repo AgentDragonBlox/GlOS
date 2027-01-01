@@ -1,12 +1,12 @@
 2027-01-01
-- Day 12, with Arch of 2026/12/31
+- Day 13, with Arch of 2026/12/31
 - Hyprland 0.57.2-6, Qt 6.12.1-2
-- hyprglass-1.3.0-31.12-x86_64.pkg.tar.zst: built
+- hyprglass-1.3.0-31.12-x86_64.pkg.tar.zst: as before
 - quickshell-0.3.2-1.11-x86_64.pkg.tar.zst: as before
-- glos-ui-0.14.1-1.12-x86_64.pkg.tar.zst: built
-- glos-apps-0.9.2-1.12-x86_64.pkg.tar.zst: built
+- glos-ui-0.14.2-1.13-x86_64.pkg.tar.zst: built
+- glos-apps-0.9.3-1.13-x86_64.pkg.tar.zst: built
 - All of GlOS is 819 packages, 9 of them from here
-- 129 packages change since the last day
+- 3 packages change since the last day
 - Starting Linux 7.3.11-arch1-2 in a pretend computer
 - Linux 7.3.11-arch1-2 starts
 - Hyprland starts
@@ -23,4 +23,4 @@
 - The sign-in screen is there
 - The desktop works. It took 1 minutes
 - Security: 0 packages repair something critical, 3 something important, 0 something smaller
-- NEW DAY 12
+- NEW DAY 13
