@@ -1,0 +1,11 @@
+[Unit]
+Description=Saver mode holds the processor back
+Wants=power-profiles-daemon.service
+After=power-profiles-daemon.service
+ConditionVirtualization=!vm
+
+[Service]
+ExecStart=/usr/lib/glos/glos-power
+ExecStopPost=/usr/lib/glos/glos-power full
+Restart=on-failure
+RestartSec=5

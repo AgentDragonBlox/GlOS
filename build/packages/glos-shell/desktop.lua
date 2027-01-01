@@ -59,20 +59,22 @@ hl.bind("XF86MonBrightnessDown", hl.dsp.global("glos:dimmer"), { repeating = tru
 for key, what in pairs({ Up = "keys-brighter", Down = "keys-dimmer" }) do hl.bind("XF86KbdBrightness" .. key, hl.dsp.global("glos:" .. what), { repeating = true, locked = true }) end
 hl.bind("XF86KbdLightOnOff", hl.dsp.global("glos:keys-light"), { locked = true })
 
+function glos_dark(stays) hl.config({ misc = { key_press_enables_dpms = not stays, mouse_move_enables_dpms = not stays } }) end -- on the way to sleep nothing lights the screen again
 function glos_power() hl.dispatch(hl.dsp.global("glos:power")) end -- its button, pressed and let go: Hyprland tells which. See fold.lua
 
 -- What Settings can change about the mouse, the keyboard and the screen. The desktop calls these at each change.
 -- speed: 0 slow to 100 fast. keys: a layout such as "gb", or with a variant, "us:dvorak".
 -- reach: how far the touchpad scrolls, 0 to 100. The glass plugin makes it go further the faster the fingers are.
+-- hold: whether a tap and a touch right after it hold the button down. Short swipes look like that too, so it is usually off.
 -- natural and pad: whether the page follows the fingers, for the mouse and for the touchpad.
-function glos_hands(speed, tap, natural, keys, pad, reach)
+function glos_hands(speed, tap, natural, keys, pad, reach, hold)
     local layout, variant = (keys ~= "" and keys or "us"):match("^([^:]+):?(.*)$")
     hl.config({ input = {
         sensitivity = math.min(math.max((speed - 50) / 50, -1), 1), natural_scroll = natural, kb_layout = layout, kb_variant = variant,
-        touchpad = { tap_to_click = tap, natural_scroll = pad ~= false, scroll_factor = 2 ^ ((math.min(math.max(reach or 50, 0), 100) - 50) / 50) },
+        touchpad = { tap_to_click = tap, tap_and_drag = hold == true, natural_scroll = pad ~= false, scroll_factor = 2 ^ ((math.min(math.max(reach or 50, 0), 100) - 50) / 50) },
     } })
 end
-glos_hands(tonumber(glos_setting("pointerSpeed")) or 50, glos_setting("tapClick") ~= "false", glos_setting("naturalScroll") == "true", glos_setting("keyboard") or "", glos_setting("padScroll") ~= "false", tonumber(glos_setting("padSpeed")) or 50)
+glos_hands(tonumber(glos_setting("pointerSpeed")) or 50, glos_setting("tapClick") ~= "false", glos_setting("naturalScroll") == "true", glos_setting("keyboard") or "", glos_setting("padScroll") ~= "false", tonumber(glos_setting("padSpeed")) or 50, glos_setting("tapDrag") == "true")
 
 -- The magnifier: the picture grows around the pointer and follows it. way: 1 closer, -1 further away, 0 ends it.
 local zoom, zoomed = 1, 1

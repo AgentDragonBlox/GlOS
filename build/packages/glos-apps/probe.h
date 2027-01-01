@@ -25,7 +25,7 @@ struct Process { // one running program; the numbers only ever grow
     QString name, path, flatpak;
     QStringList words;           // how it was started
     double cpu = 0;              // ticks
-    double own = 0, shared = 0;  // bytes of memory
+    double own = 0, shared = 0;  // bytes of memory; nothing is in shared once own has its part of it
     double disk = 0, net = 0;
     QHash<QString, double> gpu;    // nanoseconds of work, for each graphics card
     QHash<QString, double> gpuNow; // some cards tell the share of now instead
@@ -69,8 +69,9 @@ private:
     QString pci(const QString &device);
     QHash<QString, QString> m_names; // of parts that were looked up before
     QString m_root;
-    struct Known { qulonglong born; bool mine; QString name, path, flatpak; QStringList words; };
+    struct Known { qulonglong born; bool mine; QString name, path, flatpak; QStringList words; double memory = -1; };
     QHash<int, Known> m_known;
+    int m_turn = 0;
     QHash<qulonglong, double> m_sockets;  // bytes so far, for each connection
     QHash<int, double> m_net;             // and for each process, also of connections that are gone
     double m_total = 0;

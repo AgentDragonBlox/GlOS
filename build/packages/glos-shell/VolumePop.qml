@@ -54,7 +54,7 @@ Scope {
         Shaded {
             anchors.fill: glass
             Glyph { visible: pop.power || pop.light; x: 15; y: 12; size: 18; path: pop.power ? "M12 3v8M7.200 6.200a7.800 7.800 0 1 0 9.600 0" : pop.what === "keys" ? Icons.keys : Icons.sun }
-            StatusMark { visible: !pop.power && !pop.light; x: 14; y: 11; kind: "sound"; off: Machine.silent; level: Machine.volume }
+            StatusMark { visible: !pop.power && !pop.light; x: 14; y: 11; kind: "sound"; off: Machine.muted; level: Machine.volume }
         }
         Slab { x: 60; y: 32; width: 110; height: 8; radius: 5; high: Qt.rgba(0, 14 / 255, 32 / 255, 0.38); dent: Qt.vector3d(1, 3, 0.45); lip: 0.2 }
         Rectangle {

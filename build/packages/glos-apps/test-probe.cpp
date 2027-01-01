@@ -30,6 +30,11 @@ private slots:
         const auto r = Reader(dir.path()).read(false, false);
         QCOMPARE(r.cpuBusy, 150.0); QCOMPARE(r.cpuAll, 1000.0); QCOMPARE(r.memUsed, 4000000.0 * 1024); QCOMPARE(r.disk, 1510.0 * 512); QCOMPARE(r.net, 1000.0); QVERIFY(r.cards.isEmpty()); QCOMPARE(r.heat, -1);
     }
+    void memory() { // its own part of what is shared, where the kernel tells it
+        static const double page = sysconf(_SC_PAGESIZE);
+        process(51, 1, "a", 1); process(52, 1, "b", 1); put(u"/proc/52/smaps_rollup"_s, "55d0-7ffc ---p 0 00:00 0 [rollup]\nRss:  800 kB\nPss:  300 kB\nPss_Dirty:  100 kB\n");
+        for (const auto &x : Reader(dir.path()).read(false, false).all) { QCOMPARE(x.own, x.pid == 52 ? 300.0 * 1024 : 300 * page); QCOMPARE(x.shared, x.pid == 52 ? 0.0 : 200 * page); }
+    }
     void oddNames() { process(50, 1, "a ) b (", 7); const auto r = Reader(dir.path()).read(false, false); QCOMPARE(r.all.size(), 1); QCOMPARE(r.all[0].name, u"a ) b ("_s); QCOMPARE(r.all[0].cpu, 7.0); QCOMPARE(r.all[0].born, 500ull); }
     void amd() {
         const QString in = graphics("0000:03:00.0", "0x1002"); put(in + u"gpu_busy_percent"_s, "37\n"); put(in + u"drm/card1/card1-DP-1/x"_s, "");

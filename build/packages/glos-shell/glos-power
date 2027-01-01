@@ -1,0 +1,30 @@
+#!/bin/bash
+# What a power mode does besides the hints that Linux gives the processor: in Saver, no core runs faster than 60% of its best.
+# Runs as root for as long as the computer is on, and listens for the mode.
+set -uo pipefail
+export PATH=/usr/bin LC_ALL=C
+shopt -s nullglob
+cores=${GLOS_CORES:-/sys/devices/system/cpu/cpufreq} bus=org.freedesktop.UPower.PowerProfiles
+cap() { # per cent
+	local core best
+	for core in "$cores"/policy*; do
+		best=$(<"$core/cpuinfo_max_freq") && echo $((best * $1 / 100)) >"$core/scaling_max_freq"
+	done 2>/dev/null
+	return 0
+}
+was=
+follow() {
+	local mode
+	mode=$(busctl --system get-property $bus /org/freedesktop/UPower/PowerProfiles $bus ActiveProfile 2>/dev/null) || return 0
+	[[ $mode != "$was" ]] || return 0
+	was=$mode
+	if [[ $mode == *power-saver* ]]; then cap 60; else cap 100; fi
+}
+case ${1:-} in
+"")
+	follow
+	while read -r _; do follow; done < <(exec gdbus monitor --system --dest $bus)
+	;;
+full) cap 100 ;;
+*) exit 2 ;;
+esac

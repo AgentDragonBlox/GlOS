@@ -9,7 +9,7 @@ Item {
     property string kind: "net"
     property int level: 0 // 0 to 4 for Wi-Fi, 0 to 100 for the sound
     property bool cable: false
-    property bool off: false // silent
+    property bool off: false // muted. Turned down to 0 it is only empty
     readonly property color faint: Qt.rgba(1, 1, 1, 0.36)
     width: 20; height: 20
 
@@ -51,7 +51,7 @@ Item {
         }
         Rectangle { x: 8; y: 14.4; width: 4; height: 4; radius: 2; color: mark.level > 0 ? "white" : mark.faint }
     }
-    Speaker { visible: mark.kind === "sound"; ink: mark.off ? "white" : mark.faint }
+    Speaker { visible: mark.kind === "sound"; ink: mark.faint }
     Item {
         visible: mark.kind === "sound" && !mark.off
         x: 1; width: 18.9 * Math.min(1, mark.level / 100); height: 20

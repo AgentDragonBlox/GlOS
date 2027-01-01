@@ -118,7 +118,7 @@ Scope {
     }
 
     // ---- Mouse, keyboard and screen
-    readonly property string hands: [Settings.all.pointerSpeed ?? 50, Settings.all.tapClick ?? true, Settings.all.naturalScroll ?? false, `"${(Settings.all.keyboard ? Boards.now : "").replace(/[^\w:-]/g, "")}"`, Settings.all.padScroll ?? true, Settings.all.padSpeed ?? 50].join(", ")
+    readonly property string hands: [Settings.all.pointerSpeed ?? 50, Settings.all.tapClick ?? true, Settings.all.naturalScroll ?? false, `"${(Settings.all.keyboard ? Boards.now : "").replace(/[^\w:-]/g, "")}"`, Settings.all.padScroll ?? true, Settings.all.padSpeed ?? 50, Settings.all.tapDrag ?? false].join(", ")
     onHandsChanged: Desk.tell(`glos_hands(${hands})`)
     readonly property string screen: ["mainScreen", "screenWay", "screens", "screenMode"].map(k => `"${(Settings.all[k] ?? "").replace(/[^\w .|;@-]/g, "")}"`).join(", ") + `, ${Number(Settings.all.screenSize ?? 1) || 1}`
     onScreenChanged: Desk.tell(`glos_screen(${screen})`)

@@ -9,7 +9,9 @@ Item {
     property bool charging: false
     property bool says: true // the number. Without it only the filling tells
     readonly property real body: width - 3.5
-    readonly property color full: charge <= 15 && !charging ? "#ff9478" : "white"
+    property bool saving: false
+    property bool fast: false
+    readonly property color full: charge <= 15 && !charging ? "#ff9478" : saving ? "#ffc53d" : fast ? "#cdb0ff" : "white" // nearly empty, Saver, Fast
     height: 20
 
     component Inner: Item {
@@ -36,7 +38,7 @@ Item {
         Inner {}
         Item {
             width: mark.body * Math.max(0.06, mark.charge / 100); height: parent.height; clip: true
-            Rectangle { width: mark.body; height: parent.height; radius: 6; color: mark.full }
+            Rectangle { width: mark.body; height: parent.height; radius: 6; color: mark.full; Behavior on color { ColorAnimation { duration: 200 } } }
             Inner { ink: "#0b3560" }
         }
     }

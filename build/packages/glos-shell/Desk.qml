@@ -238,7 +238,7 @@ Singleton {
     onLightsChanged: tell(`hl.plugin.glos.look({ lights = ${lights} })`)
     onHidesChanged: tell(`glos_hides(${hides})`)
     readonly property bool smooth: Settings.all.glassEase ?? true
-    readonly property bool light: (Settings.all.glassLight ?? true) && Machine.hasBattery && Machine.battery.state === UPowerDeviceState.Discharging
+    readonly property bool light: Machine.saving || (Settings.all.glassLight ?? true) && !Machine.fast && Machine.hasBattery && Machine.battery.state === UPowerDeviceState.Discharging
     onSmoothChanged: tell(`glos_ease(${smooth}, ${light})`)
     onLightChanged: tell(`glos_ease(${smooth}, ${light})`)
     Component.onCompleted: tell(`glos_hides(${hides}); glos_ease(${smooth}, ${light}); glos_home("${homeName}"); glos_hello()`)
@@ -255,7 +255,7 @@ Singleton {
         close();
         if (what === "lock") { lock(); return; }
         const does = { off: ["systemctl", "poweroff"], restart: ["systemctl", "reboot"], sleep: ["systemctl", "suspend"], out: ["hyprctl", "dispatch", "hl.dsp.exit()"] };
-        if (what === "sleep") Quickshell.execDetached(does.sleep); else Sounds.leave(does[what]);
+        if (what === "sleep") { drowse(); Quickshell.execDetached(does.sleep); } else Sounds.leave(does[what]);
     }
 
     // Hyprland's own words, for what Quickshell has no button for.
@@ -277,6 +277,7 @@ Singleton {
     property bool dark: false // the screen is off
     readonly property bool holding: ripen.running
     signal darken()
+    signal drowse() // it is about to sleep
     onDarkChanged: if (!dark) woke = Math.max(woke, Date.now() - 3000)
     function pushed(): void {
         const now = Date.now();

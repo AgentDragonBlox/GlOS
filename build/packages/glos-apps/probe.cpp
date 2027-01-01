@@ -197,11 +197,14 @@ void Reader::processes(Reading &r, bool gpu, bool net) {
             }
             still.insert(p.pid, n);
         }
-        const Known &n = still[p.pid];
+        Known &n = still[p.pid];
         p.mine = n.mine; p.name = n.name; p.path = n.path; p.flatpak = n.flatpak; p.words = n.words;
         const auto m = file(in + u"/statm"_s).split(' ');
         if (m.size() > 2) { p.shared = m[2].toDouble() * page; p.own = m[1].toDouble() * page - p.shared; }
-        if (p.mine) {
+        if (p.mine) { // what programs hold together, such as the graphics driver and the fonts, is split between them: counted whole it would stand in every app
+            if (n.memory < 0 || (m_turn + p.pid) % 4 == 0) // the kernel has to count, so not every time
+                for (const auto &l : file(in + u"/smaps_rollup"_s).split('\n')) if (l.startsWith("Pss:")) { n.memory = l.mid(4).simplified().split(' ')[0].toDouble() * 1024; break; }
+            if (n.memory >= 0) { p.own = n.memory; p.shared = 0; }
             for (const auto &l : file(in + u"/io"_s).split('\n')) if (l.startsWith("read_bytes: ") || l.startsWith("write_bytes: ")) p.disk += l.mid(l.indexOf(' ') + 1).toDouble();
             if (gpu) p.gpu = graphicsOf(p.pid);
             if (net) for (const auto &fd : QDir(proc + d + u"/fd"_s).entryList(QDir::Files | QDir::System | QDir::NoDotAndDotDot, QDir::NoSort)) {
@@ -213,6 +216,7 @@ void Reader::processes(Reading &r, bool gpu, bool net) {
         r.all << p;
     }
     m_known = still;
+    m_turn++;
     if (net) internet(r, sockets);
 }
 

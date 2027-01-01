@@ -112,17 +112,18 @@ Singleton {
         const clock = [...(h ? [h + " h"] : []), ...(m ? [m + " min"] : [])].join(" ");
         return !filling ? clock + " left" : (stop < 100 ? stop + "% in " : "Full in ") + clock;
     }
+    readonly property bool fast: PowerProfiles.profile === PowerProfile.Performance
     function flipSaving(): void { PowerProfiles.profile = saving ? PowerProfile.Balanced : PowerProfile.PowerSaver }
     // ---- Screen. A laptop has a real backlight; other screens are dimmed in the picture itself.
     property bool backlight: false
     property int lamp: 100
     readonly property int brightness: backlight ? lamp : Settings.all.brightness ?? 100
     readonly property bool warm: Settings.all.nightLight ?? false
-    function setBrightness(value: real): void {
+    function setBrightness(value: real, quiet = false): void { // quiet: GlOS does it, so nothing is shown or heard
         const v = Math.round(Math.max(backlight ? 1 : 30, Math.min(100, value)));
         if (backlight) {
             lampOwn.restart();
-            if (v !== lamp) { lamp = v; dimmed(); }
+            if (v !== lamp) { lamp = v; if (!quiet) dimmed(); }
             if (!lampPace.running) lampPace.start();
         } else {
             Settings.set("brightness", v);

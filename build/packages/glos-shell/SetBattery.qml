@@ -56,7 +56,7 @@ SetPage {
     SetGroup {
         SetRow {
             name: "Power"
-            help: Machine.hasBattery ? "Saver lasts longest. Fast suits games." : "Saver is cool and quiet. Fast suits games."
+            help: Machine.hasBattery ? "Saver dims the screen and slows the processor. Fast suits games." : "Saver is cool and quiet. Fast suits games."
             Choice {
                 name: "Power"
                 options: [{ value: PowerProfile.PowerSaver, name: "Saver" }, { value: PowerProfile.Balanced, name: "Balanced" }, ...(PowerProfiles.hasPerformanceProfile ? [{ value: PowerProfile.Performance, name: "Fast" }] : [])]

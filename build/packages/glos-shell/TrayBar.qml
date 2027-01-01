@@ -76,9 +76,9 @@ PanelWindow {
             Item { visible: Fold.handy; width: 21; height: 20; Glyph { size: 20; thick: 2; path: "M2.500 6h19v12h-19zM8 14.500h8M6.500 10h.01M10.200 10h.01M13.800 10h.01M17.500 10h.01" } }
             // Wi-Fi with its strength, or the cable. Faint when there is no internet.
             StatusMark { cable: Machine.cable !== null || !Machine.wifi; level: Machine.cable ? 4 : Machine.network !== null ? Math.max(1, Machine.signal) : 0 }
-            StatusMark { kind: "sound"; off: Machine.silent; level: Machine.volume }
-            Glyph { visible: !Machine.hasBattery; size: 20; thick: 2; path: Icons.plug }
-            BatteryMark { visible: Machine.hasBattery; width: 20 + Desk.cell; charge: Machine.charge; charging: Machine.charging; says: Desk.cellSays }
+            StatusMark { kind: "sound"; off: Machine.muted; level: Machine.volume }
+            Glyph { visible: !Machine.hasBattery; size: 20; thick: 2; path: Icons.plug; color: Machine.saving ? "#ffc53d" : Machine.fast ? "#cdb0ff" : "white" }
+            BatteryMark { visible: Machine.hasBattery; width: 20 + Desk.cell; charge: Machine.charge; charging: Machine.charging; saving: Machine.saving; fast: Machine.fast; says: Desk.cellSays }
         }
 
         Item {

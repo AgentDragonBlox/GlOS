@@ -27,8 +27,8 @@ NAMES = {
 
 
 def get(address, seconds=120):
-    ask = urllib.request.Request(address, headers={"User-Agent": "night-robot", "Accept-Encoding": "gzip"})
-    for last in (False, False, True):
+    for last in (False, False, True):  # the last time as it is: a server may fail only at packing it
+        ask = urllib.request.Request(address, headers={"User-Agent": "night-robot", "Accept-Encoding": "identity" if last else "gzip"})
         try:
             with urllib.request.urlopen(ask, timeout=seconds) as answer:
                 said = answer.read()

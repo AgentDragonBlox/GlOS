@@ -178,7 +178,8 @@ Two fingers belong to what is in the window, three or more to the window itself 
 ## Battery, screen size
 
 - **The time left** comes from what the battery holds and how fast it empties, evened out so that one busy second does not make hours disappear. Above an hour it is rounded to five minutes. While it charges, the watts that go into it stand next to the charge, where the computer tells them (`Machine.qml`).
-- **Stop charging at 80%** is `glos-charge`, and `glos-charge.service` sets it again at every start. A Dell only keeps to the numbers in the charging mode "Custom" (`charge_types`), so GlOS chooses that and puts the old mode back at 100%.
+- **Stop charging at 80%** is `glos-charge`, and `glos-charge.service` sets it again at every start.
+- **Saver, Balanced, Fast** are the modes of power-profiles-daemon, which gives the processor hints. In Saver, `glos-power` also holds every core at 60% of its best speed, the screen is dimmed by a third and the glass is the lighter one. The battery on the taskbar is yellow in Saver and violet in Fast. A Dell only keeps to the numbers in the charging mode "Custom" (`charge_types`), so GlOS chooses that and puts the old mode back at 100%.
 - **Resolution** offers what the screen lists. Unless somebody answers "Keep" within 15 seconds, the old one comes back (`SetDisplay.qml`).
 
 ## How other apps match
@@ -384,6 +385,7 @@ Every choice is kept in `~/.config/glos/settings.json`. The desktop and all wind
 | `clock12` | `true` writes 2:05 PM |
 | `dateFormat` | The date on the taskbar: `dd/MM/yyyy`, `MM/dd/yyyy`, or nothing for Fri 1 Jan |
 | `naturalScroll`, `padScroll` | The page follows the wheel (usually not), and the fingers on a touchpad (usually) |
+| `tapDrag` | `true` lets a tap and a touch right after it hold the button of the touchpad |
 | `padSpeed` | How far the touchpad scrolls, 0 to 100 |
 | `openView` | How Windows + Tab shows the windows: `flip`, or `flat` for side by side |
 | `wifiRoam` | `false` stays on a weak Wi-Fi although a known one is much stronger |

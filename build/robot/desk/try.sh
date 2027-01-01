@@ -72,7 +72,7 @@ kill $asker 2>/dev/null || true
 umount $room/mnt
 mkdir -p $desk/said
 tar -C $desk/said -xf $desk/answer 2>/dev/null || true
-if [[ ! -f $desk/said/result ]]; then tail -15 $desk/serial.log $desk/qemu.log; fail "The pretend computer never answered (after $(((SECONDS - began) / 60)) minutes)"; fi
+if [[ ! -f $desk/said/result ]]; then tail -n 15 $desk/serial.log $desk/qemu.log; fail "The pretend computer never answered (after $(((SECONDS - began) / 60)) minutes)"; fi
 mkdir -p $work/out/pictures; cp $desk/said/*.png $work/out/pictures/ 2>/dev/null || true
 grep '^ok' $desk/said/result | sed 's/^ok //' | while read -r line; do say "$line"; done
 

@@ -8,7 +8,7 @@ Item {
     property int level: 4 // of the Wi-Fi, or of the sound
     width: 20; height: 20
     StatusMark { visible: mark.kind === "net" || mark.kind === "cable"; cable: mark.kind === "cable"; level: mark.level }
-    StatusMark { visible: mark.kind === "sound"; kind: "sound"; off: mark.level === 0; level: mark.level }
+    StatusMark { visible: mark.kind === "sound"; kind: "sound"; off: Machine.muted; level: mark.level }
     Glyph { visible: mark.kind === "blue"; size: 20; thick: 2.9; path: Icons.blue }
     Glyph { visible: mark.kind === "moon"; size: 20; solid: true; path: "M20.300 14.600A9 9 0 1 1 9.400 3.700c.700-.200 1.200.500.900 1.100a7.300 7.300 0 0 0 8.900 8.900c.700-.200 1.300.300 1.100.900z" }
     Glyph { visible: mark.kind === "warm"; size: 20; solid: true; path: "M5.500 16a6.500 6.500 0 0 1 13 0z" }

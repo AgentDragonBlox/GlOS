@@ -2,12 +2,12 @@
 # and the glass settings they need.
 
 pkgname=glos-shell
-pkgver=0.26.0
+pkgver=0.26.1
 pkgrel=1
 pkgdesc='GlOS desktop'
 arch=(any)
 license=(GPL-3.0-or-later)
-depends=('glos-system>=0.12.0' quickshell hyprland greetd adwaita-cursors 'glos-ui>=0.14.3' hyprglass inter-font qt6-svg qt6-declarative qt6-multimedia
+depends=('glos-system>=0.12.0' quickshell hyprland greetd adwaita-cursors 'glos-ui>=0.14.4' hyprglass inter-font qt6-svg qt6-declarative qt6-multimedia
 	pipewire pipewire-audio pipewire-pulse pipewire-alsa wireplumber networkmanager wireless-regdb bluez bluez-utils upower
 	power-profiles-daemon brightnessctl hyprsunset gsettings-desktop-schemas libnotify xdg-utils polkit fakeroot librsvg adw-gtk-theme qt6ct ttf-jetbrains-mono noto-fonts
 	noto-fonts-cjk noto-fonts-emoji adwaita-icon-theme udisks2 gvfs gvfs-mtp exfatprogs flatpak bazaar xorg-xprop xdg-user-dirs
@@ -15,7 +15,7 @@ depends=('glos-system>=0.12.0' quickshell hyprland greetd adwaita-cursors 'glos-
 makedepends=(librsvg qt6-shadertools)
 options=(!debug)
 install=glos-shell.install
-source=(glos-virus glos-virus.conf glos-virus-lists.service glos-virus-lists.timer Virus.qml glos-shortcut KeyLight.qml KeysClick.qml Roam.qml Mark.qml Ball.qml Bubble.qml glos-sizes glos-charge glos-charge.service glos-finger.service BatteryMark.qml StatusMark.qml Quick.qml glos-tilt glos-store glos-store.desktop Sounds.qml Hear.qml glos-sound sound-{ask,battery,battery-low,important,key-a,key-b,key-c,key-d,key-e,key-delete,key-enter,key-space,leave,message,no,plug-in,plug-out,remind,sign-in,trash,volume}.wav Shop.qml SetPicks.qml SetHelp.qml Questions.qml help.json icon-help.svg glos-get glos-firmware Phones.qml SetPhone.qml glos-phone Spaces.qml SpacePop.qml Film.qml FilmRim.qml glos-film Clips.qml Copied.qml emoji.json glos-clips Wall.qml Knocks.qml Flash.qml SetAccessibility.qml glos-aloud xkb-evdev xkb-sticky colours-red.frag colours-green.frag colours-blue.frag colours-grey.frag colours-turned.frag Backup.qml SetBackup.qml Tube.qml glos-backup Globe.qml SetTime.qml SetLanguage.qml Boards.qml KeysPop.qml globe.frag globe-land.png globe-ids.png globe-ids.txt globe-more.json 60-glos-clock.rules NewWord.qml Printing.qml InkTubes.qml set-printer.svg test-page.svg Fingers.qml Fold.qml KeysBoard.qml KeysPad.qml fold.lua glos-finger pam-finger face-green.svg face-violet.svg face-coral.svg face-gold.svg AppPicture.qml Apps.qml AppsBar.qml AskAdmin.qml BlueButton.qml Choices.qml Chosen.qml ControlCentre.qml Copies.qml
+source=(glos-power glos-power.service glos-virus glos-virus.conf glos-virus-lists.service glos-virus-lists.timer Virus.qml glos-shortcut KeyLight.qml KeysClick.qml Roam.qml Mark.qml Ball.qml Bubble.qml glos-sizes glos-charge glos-charge.service glos-finger.service BatteryMark.qml StatusMark.qml Quick.qml glos-tilt glos-store glos-store.desktop Sounds.qml Hear.qml glos-sound sound-{ask,battery,battery-low,important,key-a,key-b,key-c,key-d,key-e,key-delete,key-enter,key-space,leave,message,no,plug-in,plug-out,remind,sign-in,trash,volume}.wav Shop.qml SetPicks.qml SetHelp.qml Questions.qml help.json icon-help.svg glos-get glos-firmware Phones.qml SetPhone.qml glos-phone Spaces.qml SpacePop.qml Film.qml FilmRim.qml glos-film Clips.qml Copied.qml emoji.json glos-clips Wall.qml Knocks.qml Flash.qml SetAccessibility.qml glos-aloud xkb-evdev xkb-sticky colours-red.frag colours-green.frag colours-blue.frag colours-grey.frag colours-turned.frag Backup.qml SetBackup.qml Tube.qml glos-backup Globe.qml SetTime.qml SetLanguage.qml Boards.qml KeysPop.qml globe.frag globe-land.png globe-ids.png globe-ids.txt globe-more.json 60-glos-clock.rules NewWord.qml Printing.qml InkTubes.qml set-printer.svg test-page.svg Fingers.qml Fold.qml KeysBoard.qml KeysPad.qml fold.lua glos-finger pam-finger face-green.svg face-violet.svg face-coral.svg face-gold.svg AppPicture.qml Apps.qml AppsBar.qml AskAdmin.qml BlueButton.qml Choices.qml Chosen.qml ControlCentre.qml Copies.qml
 	Desk.qml DesktopIcon.qml DesktopIcons.qml DesktopMenu.qml Disc.qml Find.qml Finder.qml FolderFace.qml FolderMenu.qml GadgetHands.qml Gadgets.qml Guide.qml Ink.qml JumpList.qml Keeper.qml Level.qml Lock.qml
 	Machine.qml MenuRows.qml MenuWindow.qml Nap.qml Notice.qml NoticeStack.qml Notices.qml OpenWindows.qml Picker.qml Reminders.qml ResultPicture.qml Screens.qml ScreenMap.qml Music.qml glos-starts
 	Rule.qml SetAccounts.qml SetAppearance.qml SetApps.qml SetBanner.qml SetBattery.qml SetCard.qml SetChooser.qml
@@ -26,7 +26,7 @@ source=(glos-virus glos-virus.conf glos-virus-lists.service glos-virus-lists.tim
 	icon-terminal.svg pic-bin.svg pic-bin-full.svg pic-file-code.svg pic-file-film.svg pic-file-other.svg pic-file-pdf.svg pic-file-picture.svg
 	pic-file-sheet.svg pic-file-song.svg pic-file-text.svg pic-file-zip.svg pic-mark.svg pic-folder-blue.svg pic-folder-downloads.svg pic-folder-games.svg pic-folder-green.svg pic-folder-music.svg pic-folder-pictures.svg pic-folder-yellow.svg pic-you.svg
 	set-add.svg set-box.svg set-done.svg set-face.svg set-globe.svg set-laptop.svg set-mouse.svg set-phone.svg set-phones.svg set-router.svg set-screen.svg set-shield.svg sky-cloud.svg sky-fog.svg sky-moon.svg sky-partly-night.svg sky-partly.svg sky-rain.svg sky-snow.svg sky-storm.svg sky-sun.svg start-day.svg start-night.svg)
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
 	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP
@@ -50,16 +50,17 @@ package() {
 	# Other apps: letters, colours, folders and files as in GlOS.
 	install -Dm644 20_glos.gschema.override -t "$pkgdir/usr/share/glib-2.0/schemas/"
 	install -Dm644 44-glos.conf -t "$pkgdir/etc/fonts/conf.d/"
-	install -Dm755 glos-virus glos-looks glos-icons glos-link glos-shortcut glos-desktop glos-starts glos-backup glos-aloud glos-clips glos-film glos-phone glos-firmware glos-get glos-sound glos-store glos-tilt glos-charge glos-sizes -t "$pkgdir/usr/lib/glos/"
+	install -Dm755 glos-virus glos-looks glos-icons glos-link glos-shortcut glos-desktop glos-starts glos-backup glos-aloud glos-clips glos-film glos-phone glos-firmware glos-get glos-sound glos-store glos-tilt glos-charge glos-power glos-sizes -t "$pkgdir/usr/lib/glos/"
 	# Signing in and locking.
 	install -Dm755 glos-people glos-session glos-finger -t "$pkgdir/usr/lib/glos/"
 	install -Dm644 greeter.lua hyprland.lua greetd.toml -t "$pkgdir/usr/share/glos/"
-	install -Dm644 glos-charge.service glos-finger.service glos-virus-lists.service glos-virus-lists.timer -t "$pkgdir/usr/lib/systemd/system/"
+	install -Dm644 glos-charge.service glos-power.service glos-finger.service glos-virus-lists.service glos-virus-lists.timer -t "$pkgdir/usr/lib/systemd/system/"
 	install -Dm644 glos-virus.conf -t "$pkgdir/usr/lib/glos/"
 	install -d "$pkgdir/usr/lib/systemd/system/timers.target.wants"
 	ln -s ../glos-virus-lists.timer "$pkgdir/usr/lib/systemd/system/timers.target.wants/"
 	install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
 	ln -s ../glos-charge.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
+	ln -s ../glos-power.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/"
 	install -d "$pkgdir/usr/lib/systemd/system/sleep.target.wants"
 	ln -s ../glos-finger.service "$pkgdir/usr/lib/systemd/system/sleep.target.wants/"
 	install -Dm644 greetd.conf "$pkgdir/usr/lib/systemd/system/greetd.service.d/20-glos.conf"
