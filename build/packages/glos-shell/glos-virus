@@ -1,0 +1,264 @@
+#!/usr/bin/python3 -I
+# Looks for viruses with ClamAV. Nothing of it stays in memory: it runs while it looks, as gently as it can, and is gone.
+#   new               what came into Downloads since the last time
+#   stick FOLDER      the programs and documents on a USB stick
+#   look FILE...      exactly these, and all that is in them
+#   home              all programs and documents of this person
+#   ask FILE          before a Windows app opens. Ends with 1 and says the name when it holds a virus
+#   show FILE...      asks the desktop to look at them, and to say what came of it
+#   kept              what was put away, as JSON
+#   back ID, drop ID  gives one back, or deletes it
+#   lists             when the lists of known viruses were fetched, in seconds since 1970, or 0
+# While it looks it says one JSON object in a line: start, at, bad, end.
+# What holds a virus is put away: moved to a folder of its own where nothing can open it. It is never deleted unasked.
+import fcntl, json, os, re, shutil, signal, stat, subprocess, sys, tempfile, time
+
+LISTS = "/var/cache/glos-virus"
+HOME = os.path.expanduser("~")
+env = os.environ.get
+SAFE = os.path.join(env("XDG_DATA_HOME") or HOME + "/.local/share", "glos/virus")
+STATE = os.path.join(env("XDG_STATE_HOME") or HOME + "/.local/state", "glos")
+SEEN = STATE + "/virus-seen.json"
+SETTINGS = os.path.join(env("XDG_CONFIG_HOME") or HOME + "/.config", "glos/settings.json")
+MOST = 500 << 20  # larger files are left out, as no virus is that large
+# What can do something when it is opened. Pictures, music and films are not looked at.
+KINDS = set("exe msi dll scr com bat cmd ps1 psm1 vbs vbe js jse wsf hta cpl sys lnk reg jar apk deb rpm appimage run sh bash py pl desktop flatpakref "
+            "doc docm docx dot dotm xls xlsm xlsx xlsb xlam ppt pptm pptx rtf odt ods pdf htm html svg eml "
+            "zip 7z rar tar gz tgz bz2 xz zst cab iso img vhd vhdx udf".split())
+STARTS = (b"MZ", b"\x7fELF", b"#!", b"PK\x03\x04", b"%PDF", b"\xd0\xcf\x11\xe0", b"Rar!", b"7z\xbc\xaf")
+HALF = (".part", ".crdownload", ".download", ".partial", ".tmp", ".aria2")
+
+
+def say(**what):
+    print(json.dumps(what), flush=True)
+
+
+def read(path, otherwise):
+    try:
+        with open(path, encoding="utf-8") as f:
+            got = json.load(f)
+        return got if isinstance(got, type(otherwise)) else otherwise
+    except (OSError, ValueError):
+        return otherwise
+
+
+def write(path, what):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    fd, new = tempfile.mkstemp(dir=os.path.dirname(path))
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(what, f)
+    os.replace(new, path)
+
+
+def on():
+    return read(SETTINGS, {}).get("virus", True) is not False
+
+
+def lists():
+    newest = 0
+    for name in ("daily.cld", "daily.cvd"):
+        try:
+            newest = max(newest, int(os.stat(f"{LISTS}/{name}").st_mtime))
+        except OSError:
+            pass
+    return newest
+
+
+def mark(path):  # changes as soon as anything in the file does
+    s = os.lstat(path)
+    return [s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns] if stat.S_ISREG(s.st_mode) else None
+
+
+def risky(path):
+    if os.path.splitext(path)[1][1:].lower() in KINDS:
+        return True
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            return os.read(fd, 8).startswith(STARTS)
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+
+
+def walk(roots, deep=99, all_kinds=False, skip=()):
+    for root in roots:
+        root = os.path.realpath(root)
+        if not os.path.isdir(root):
+            yield root
+            continue
+        for at, folders, files in os.walk(root):
+            if at[len(root):].count("/") >= deep:
+                folders.clear()
+            folders[:] = [d for d in folders if os.path.join(at, d) not in skip and os.path.join(at, d) != SAFE and not os.path.ismount(os.path.join(at, d))]
+            for name in files:
+                path = os.path.join(at, name)
+                if "\n" in path or "\r" in path or name.lower().endswith(HALF) or name + ".part" in files:
+                    continue
+                try:
+                    m = mark(path)
+                except OSError:
+                    continue
+                if m and 0 < m[2] <= MOST and (all_kinds or risky(path)):
+                    yield path
+
+
+def scan(files, tell=True, waits=False):
+    """The files that hold a virus, as (path, its name). None when it could not look."""
+    if not lists():
+        return None
+    run = env("XDG_RUNTIME_DIR") or "/tmp"
+    with tempfile.NamedTemporaryFile("w", dir=run, prefix="glos-virus-", encoding="utf-8", errors="surrogateescape") as names:
+        names.write("\n".join(files) + "\n")
+        names.flush()
+        # It reads what strangers made, so it gets a box: it can read, but not write, and has no internet.
+        box = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/srv", "--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--cap-drop", "ALL"]
+        look = ["clamscan", "-d", LISTS, "--no-summary", "--stdout", "--tempdir=/srv", "--max-filesize=500M", "--max-scansize=1000M", "--file-list=" + names.name]
+        p = subprocess.Popen([*([] if waits else ["nice", "-n", "15", "ionice", "-c", "3"]), *box, *look], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="surrogateescape", env={"PATH": "/usr/bin", "LANG": "C.UTF-8"})
+        bad, done, told = [], 0, time.monotonic()
+        for line in p.stdout:
+            done += 1
+            got = re.match(r"(/.*): (\S+) FOUND$", line.rstrip("\n"))
+            if got:
+                bad.append(got.groups())
+            if tell and time.monotonic() - told > 0.5:
+                told = time.monotonic()
+                say(t="at", at=min(done, len(files)), of=len(files))
+        return bad if p.wait() in (0, 1) or bad else None
+
+
+def put_away(path, virus):
+    at = os.path.join(SAFE, f"{time.time_ns():x}")
+    about = {"id": os.path.basename(at), "name": os.path.basename(path), "virus": virus, "from": path, "at": int(time.time()), "mode": stat.S_IMODE(os.lstat(path).st_mode)}
+    try:
+        os.makedirs(at, mode=0o700)
+        write(at + "/about.json", about)
+        shutil.move(path, at + "/file")
+        os.chmod(at + "/file", 0)
+        return about
+    except OSError:
+        if not os.path.exists(at + "/file") or os.path.exists(path):  # a stick that cannot be written to
+            shutil.rmtree(at, ignore_errors=True)
+            return None
+        return about
+
+
+def check(files, quiet=False):
+    files = list(dict.fromkeys(files))
+    marks = {}
+    for f in files:
+        try:
+            marks[f] = mark(f)
+        except OSError:
+            pass
+    files = [f for f in files if marks.get(f)]
+    if not files:
+        say(t="end", n=0, bad=0, why="")
+        return True
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    with open(STATE + "/virus-busy", "w") as busy:
+        fcntl.flock(busy, fcntl.LOCK_EX)  # one at a time, as each needs 1 GB for a moment
+        say(t="start", n=len(files))
+        bad = scan(files)
+        if bad is None:
+            say(t="end", n=0, bad=0, why="lists" if not lists() else "stopped")
+            return False
+        for path, virus in bad:
+            got = put_away(path, virus) if os.path.isfile(path) else None
+            say(t="bad", name=os.path.basename(path), virus=virus, id=got["id"] if got else "", **{"from": path})
+        seen = {p: m for p, m in read(SEEN, {}).items() if os.path.exists(p)}
+        seen.update({f: marks[f] for f in files if f not in dict(bad)})
+        write(SEEN, dict(list(seen.items())[-20000:]))
+    say(t="end", n=len(files), bad=len(bad), why="")
+    return True
+
+
+def unseen(files):
+    seen = read(SEEN, {})
+    for f in files:
+        try:
+            if seen.get(f) != mark(f):
+                yield f
+        except OSError:
+            pass
+
+
+def downloads():
+    try:
+        at = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        at = ""
+    return at if at and os.path.isdir(at) and os.path.realpath(at) != os.path.realpath(HOME) else HOME + "/Downloads"
+
+
+def one(name):
+    if not re.fullmatch(r"[0-9a-f]{8,20}", name):
+        sys.exit("no such one")
+    at = os.path.join(SAFE, name)
+    return at, read(at + "/about.json", {})
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(143))
+    what, rest = (sys.argv[1:2] or [""])[0], sys.argv[2:]
+    if what == "new":
+        before = None
+        while on():  # more can come while it looks
+            files = list(unseen(walk([downloads()], deep=3)))[:3000]
+            if not files or files == before:
+                break
+            before = files
+            if not check(files):
+                break
+            time.sleep(1)
+    elif what == "stick" and rest:
+        if on():
+            check(list(unseen(walk(rest[:1], deep=4)))[:3000])
+    elif what == "look" and rest:
+        check(walk(rest, all_kinds=True))
+    elif what == "home":
+        check(walk([HOME], skip={HOME + "/.cache"}))
+    elif what == "ask" and rest:
+        path = os.path.realpath(rest[0])
+        if not on() or not os.path.isfile(path) or not list(unseen([path])):
+            return
+        bad = scan([path], tell=False, waits=True)  # the person waits for this one
+        if bad:
+            put_away(path, bad[0][1])
+            print(bad[0][1])
+            sys.exit(1)
+        if bad is not None:
+            write(SEEN, {**read(SEEN, {}), path: mark(path)})
+    elif what == "show" and rest:
+        os.execvp("qs", ["qs", "-p", "/usr/share/glos/shell", "ipc", "call", "virus", "look", json.dumps({"files": [os.path.abspath(f) for f in rest]})])  # a bare list would lose its brackets on the way
+    elif what == "kept":
+        try:
+            names = sorted(os.listdir(SAFE), reverse=True)
+        except OSError:
+            names = []
+        print(json.dumps([a for a in (read(f"{SAFE}/{n}/about.json", {}) for n in names) if a.get("id")]))
+    elif what in ("back", "drop") and rest:
+        at, about = one(rest[0])
+        if not about:
+            sys.exit("no such one")
+        if what == "back":
+            to = about["from"]
+            if os.path.lexists(to) or not os.path.isdir(os.path.dirname(to)):
+                stem, end = os.path.splitext(about["name"])
+                to, n = os.path.join(downloads(), about["name"]), 2
+                while os.path.lexists(to):
+                    to, n = os.path.join(downloads(), f"{stem} {n}{end}"), n + 1
+            os.chmod(at + "/file", 0o600)
+            shutil.move(at + "/file", to)
+            os.chmod(to, about.get("mode", 0o644) & 0o777)
+            write(SEEN, {**read(SEEN, {}), to: mark(to)})  # the person knows better
+        shutil.rmtree(at)
+    elif what == "lists":
+        print(lists())
+    else:
+        sys.exit("glos-virus new | stick FOLDER | look FILE... | home | ask FILE | show FILE... | kept | back ID | drop ID | lists")
+
+
+main()

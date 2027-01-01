@@ -39,6 +39,9 @@ hl.bind("SUPER + U", hl.dsp.global("glos:ease"))
 hl.bind("SUPER + space", hl.dsp.global("glos:tongue"))
 for _, keys in ipairs({ "Print", "SUPER + Print", "SUPER + S", "SUPER + SHIFT + S" }) do hl.bind(keys, hl.dsp.global("glos:shoot")) end
 hl.bind("SUPER + Tab", hl.dsp.global("glos:windows"))
+for _, side in ipairs({ "SUPER_L", "SUPER_R" }) do -- the key is let go, whatever was pressed with it
+    hl.bind("SUPER + " .. side, hl.dsp.global("glos:windows-up"), { release = true, transparent = true, non_consuming = true })
+end
 hl.bind("CTRL + SHIFT + escape", hl.dsp.exec_cmd("glos-monitor"))
 hl.bind("SUPER + F1", hl.dsp.exec_cmd("glos-settings Help"))
 hl.bind("CTRL + SHIFT + space", hl.dsp.global("glos:windows"))
@@ -53,20 +56,23 @@ for keys, what in pairs({ XF86AudioPlay = "play", XF86AudioPause = "play", XF86A
 hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true })
 hl.bind("XF86MonBrightnessUp", hl.dsp.global("glos:brighter"), { repeating = true, locked = true })
 hl.bind("XF86MonBrightnessDown", hl.dsp.global("glos:dimmer"), { repeating = true, locked = true })
+for key, what in pairs({ Up = "keys-brighter", Down = "keys-dimmer" }) do hl.bind("XF86KbdBrightness" .. key, hl.dsp.global("glos:" .. what), { repeating = true, locked = true }) end
+hl.bind("XF86KbdLightOnOff", hl.dsp.global("glos:keys-light"), { locked = true })
 
 function glos_power() hl.dispatch(hl.dsp.global("glos:power")) end -- its button, pressed and let go: Hyprland tells which. See fold.lua
 
 -- What Settings can change about the mouse, the keyboard and the screen. The desktop calls these at each change.
 -- speed: 0 slow to 100 fast. keys: a layout such as "gb", or with a variant, "us:dvorak".
+-- reach: how far the touchpad scrolls, 0 to 100. The glass plugin makes it go further the faster the fingers are.
 -- natural and pad: whether the page follows the fingers, for the mouse and for the touchpad.
-function glos_hands(speed, tap, natural, keys, pad)
+function glos_hands(speed, tap, natural, keys, pad, reach)
     local layout, variant = (keys ~= "" and keys or "us"):match("^([^:]+):?(.*)$")
     hl.config({ input = {
         sensitivity = math.min(math.max((speed - 50) / 50, -1), 1), natural_scroll = natural, kb_layout = layout, kb_variant = variant,
-        touchpad = { tap_to_click = tap, natural_scroll = pad ~= false },
+        touchpad = { tap_to_click = tap, natural_scroll = pad ~= false, scroll_factor = 2 ^ ((math.min(math.max(reach or 50, 0), 100) - 50) / 50) },
     } })
 end
-glos_hands(tonumber(glos_setting("pointerSpeed")) or 50, glos_setting("tapClick") ~= "false", glos_setting("naturalScroll") == "true", glos_setting("keyboard") or "", glos_setting("padScroll") ~= "false")
+glos_hands(tonumber(glos_setting("pointerSpeed")) or 50, glos_setting("tapClick") ~= "false", glos_setting("naturalScroll") == "true", glos_setting("keyboard") or "", glos_setting("padScroll") ~= "false", tonumber(glos_setting("padSpeed")) or 50)
 
 -- The magnifier: the picture grows around the pointer and follows it. way: 1 closer, -1 further away, 0 ends it.
 local zoom, zoomed = 1, 1

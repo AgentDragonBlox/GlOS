@@ -90,6 +90,16 @@ Singleton {
 
     // The name or preview over a button of the bar: { at, name, icon, windows } or null.
     property var tip: null
+    // A mouse that only happens to lie on a button when a menu or the open windows come or go asks for nothing. Once it moves, it does.
+    property bool still: false
+    property real stillAt: -1
+    function rest(): void { tip = null; still = true; stillAt = -1; }
+    function moves(x: real): bool {
+        if (still && stillAt < 0) stillAt = x;
+        if (still && Math.abs(x - stillAt) >= 2) still = false;
+        return !still;
+    }
+    onViewChanged: { leaving = false; rest(); }
     // The volume is showing above the clock, so messages stay above it.
     property bool level: false
 
@@ -170,20 +180,21 @@ Singleton {
         : Look.blue ? (Look.night ? Qt.rgba(8 / 255, 34 / 255, 72 / 255, 0.44) : Qt.rgba(0, 70 / 255, 168 / 255, 0.44))
         : Qt.rgba(14 / 255, 18 / 255, 24 / 255, Look.night ? 0.30 : 0.34)
 
-    // ---- The open windows view: "flat" side by side, "flip" for Flip 3D, or "" when it is closed.
+    // ---- The open windows view: "flip" for Flip 3D, "flat" side by side, or "" when it is closed. Settings says which one comes.
     property string view: ""
     property var cards: [] // what the desktop laid out: { address, corners: four points, plane: how the picture stands in the room }
     property var laying: []
+    readonly property string viewWay: (Settings.all.openView ?? "flip") === "flat" ? "flat" : "flip"
     function showWindows(style: string): void {
         if (asking) return;
         const way = style === "flip" ? "flip" : "flat";
         close();
         if (view === "") visit(near());
         view = way;
-        Settings.set("view", way);
         tell(`glos_view("${way}", {${Windows.inOrder.map(w => `"${Windows.address(w)}"`).join(",")}}, "${here?.name ?? ""}")`);
     }
-    function leaveView(address: string): void { if (view !== "") tell(address ? `glos_view_end("${address}")` : "glos_view_end()") }
+    property bool leaving: false // the windows are on their way back
+    function leaveView(address: string): void { if (view === "") return; leaving = true; tell(address ? `glos_view_end("${address}")` : "glos_view_end()") }
 
     // ---- The free side of the screen, offered to another window: { x, y, width, height, spot, not } or null.
     property var pick: null
@@ -203,7 +214,7 @@ Singleton {
             else if (what === "space") {
                 if (desk.asking || desk.locked) return;
                 desk.guide = false;
-                if (rest[0] === "view") { if (!desk.view) desk.showWindows("flat"); }
+                if (rest[0] === "view") { if (!desk.view) desk.showWindows(desk.viewWay); }
                 else if (rest[0] === "clear") { if (desk.view) desk.leaveView(""); else Windows.showDesktop(); }
                 else Spaces.go(rest[0], null, false);
             }
@@ -238,7 +249,7 @@ Singleton {
     function toggle(name: string): void { if (open === "" && dropped.name === name && Date.now() - dropped.at < 300) return; if (open !== name) visit(near()); open = open === name ? "" : name }
     function close(): void { open = ""; pick = null }
     function find(text: string): void { if (open === "") visit(near()); wanted = text; open = "find" }
-    onOpenChanged: { if (asking && open !== "") { open = ""; return; } tip = null; if (open !== "") { pick = null; guide = false; leaveView("") } if (open !== "find") { wanted = ""; carrying = false; } }
+    onOpenChanged: { if (asking && open !== "") { open = ""; return; } rest(); if (open !== "") { pick = null; guide = false; leaveView("") } if (open !== "find") { wanted = ""; carrying = false; } }
 
     function power(what: string): void {
         close();
@@ -261,6 +272,7 @@ Singleton {
     property double since: 0
     property bool spent: false // this press has done something
     property bool soon: false // the screen goes off once the button is let go, as letting go would light it again
+    property bool asleep: false // or falling asleep
     property double woke: 0 // the press that wakes the computer, or lights the screen, does nothing else
     property bool dark: false // the screen is off
     readonly property bool holding: ripen.running
@@ -294,9 +306,22 @@ Singleton {
     GlobalShortcut { appid: "glos"; name: "power"; description: "The power button"; onPressed: desk.pushed(); onReleased: desk.letGo() }
     GlobalShortcut { appid: "glos"; name: "brighter"; description: "Brighter screen"; onPressed: Machine.stepBrightness(1) }
     GlobalShortcut { appid: "glos"; name: "dimmer"; description: "Darker screen"; onPressed: Machine.stepBrightness(-1) }
+    GlobalShortcut { appid: "glos"; name: "keys-brighter"; description: "Brighter keys"; onPressed: KeyLight.go(1) }
+    GlobalShortcut { appid: "glos"; name: "keys-dimmer"; description: "Darker keys"; onPressed: KeyLight.go(-1) }
+    GlobalShortcut { appid: "glos"; name: "keys-light"; description: "Light under the keys"; onPressed: KeyLight.turn() }
     GlobalShortcut { appid: "glos"; name: "lock"; description: "Lock the screen"; onPressed: desk.lock() }
     GlobalShortcut { appid: "glos"; name: "desktop"; description: "Show the desktop"; onPressed: Windows.showDesktop() }
-    GlobalShortcut { appid: "glos"; name: "windows"; description: "Show the open windows"; onPressed: desk.view ? desk.leaveView("") : desk.showWindows(Settings.all.view ?? "flat") }
+    GlobalShortcut { appid: "glos"; name: "windows"; description: "Show the open windows"; onPressed: {
+        if (!desk.view) { desk.stepped = false; desk.winDown = true; desk.showWindows(desk.viewWay); }
+        else if (desk.winDown) { desk.stepped = true; desk.step(); }
+        else desk.leaveView(desk.view === "flip" ? "front" : "");
+    } }
+    // Windows + Tab opens it, and it stays. Whoever keeps the Windows key down and presses Tab again goes on to the next window, and has it on letting go.
+    property bool winDown: false
+    property bool stepped: false
+    signal step
+    signal choose
+    GlobalShortcut { appid: "glos"; name: "windows-up"; description: "The Windows key was let go"; onReleased: { if (desk.winDown && desk.stepped && desk.view) desk.choose(); desk.winDown = desk.stepped = false; } }
 
     property bool clipFaces: false // that menu shows the emoji
     function showClips(faces: bool): void { if (open === "clips" && clipFaces === faces) { close(); return; } clipFaces = faces; if (open !== "clips") toggle("clips"); }

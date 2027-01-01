@@ -97,12 +97,14 @@ SetPage {
         title: page.pad ? "Mouse and touchpad" : "Mouse"
         SetRow { name: "Pointer speed"; Range { readonly property int speed: Settings.all.pointerSpeed ?? 50; name: "Pointer speed"; width: page.width < 440 ? 150 : 262; value: speed; now: speed < 34 ? "Slow" : speed < 67 ? "Medium" : "Fast"; onMoved: v => Settings.set("pointerSpeed", Math.round(v)) } }
         SetRow { visible: page.pad; name: "Tap to click"; help: "Tap the touchpad instead of pressing it."; Flip { name: "Tap to click"; on: Settings.all.tapClick ?? true; onUsed: Settings.set("tapClick", !on) } }
+        SetRow { visible: page.pad; name: "Scrolling speed, touchpad"; help: "Quick swipes always go further."; Range { readonly property int speed: Settings.all.padSpeed ?? 50; name: "Scrolling speed, touchpad"; width: page.width < 440 ? 150 : 262; value: speed; now: speed < 34 ? "Slow" : speed < 67 ? "Medium" : "Fast"; onMoved: v => Settings.set("padSpeed", Math.round(v)) } }
         SetRow { visible: page.pad; name: "Natural scrolling, touchpad"; help: "The page follows your fingers."; Flip { name: "Natural scrolling, touchpad"; on: Settings.all.padScroll ?? true; onUsed: Settings.set("padScroll", !on) } }
         SetRow { name: page.pad ? "Natural scrolling, mouse" : "Natural scrolling"; help: "The page follows the wheel."; Flip { name: "Natural scrolling, mouse"; on: Settings.all.naturalScroll ?? false; onUsed: Settings.set("naturalScroll", !on) } }
     }
 
     SetGroup {
         SetRow { name: "Keyboard"; help: Boards.called(Boards.main) + (Boards.second ? " and " + Boards.called(Boards.second) : ""); PageButton { name: "Change"; onUsed: page.lead("Language/Keyboards") } }
+        SetRow { visible: KeyLight.here; name: "Keyboard light"; Range { name: "Keyboard light"; width: page.width < 440 ? 150 : 262; value: KeyLight.share; now: KeyLight.now; step: 100 / Math.max(1, Math.min(KeyLight.most, 20)); onMoved: v => KeyLight.set(Math.round(v / 100 * KeyLight.most)) } }
         SetRow { name: "Shortcuts"; help: "Windows + K shows them."; PageButton { name: "Show"; onUsed: Quickshell.execDetached(["qs", "-p", "/usr/share/glos/shell", "ipc", "call", "desk", "guide"]) } }
         SetRow { visible: Fold.touch || Fold.tells; name: "Keyboard on the screen"; help: "It comes when you touch a place to write."; Choice { name: "Keyboard on the screen"; options: [{ value: "folded", name: "Folded back" }, { value: "always", name: "Always" }, { value: "never", name: "Never" }]; value: Fold.keys; onPicked: v => Settings.set("screenKeys", v) } }
     }

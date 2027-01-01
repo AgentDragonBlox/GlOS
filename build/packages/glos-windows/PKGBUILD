@@ -2,24 +2,25 @@
 # The window that asks is part of glos-apps. Kept apart, so that it can be left out or removed.
 
 pkgname=glos-windows
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 _dxvk=3.2.1
 pkgdesc='Windows apps on GlOS'
 arch=(x86_64)
 license=(GPL-3.0-or-later Zlib)
-depends=('glos-apps>=0.6.0' 'wine>=11.23' wine-mono wine-gecko bubblewrap vulkan-icd-loader xdg-user-dirs procps-ng libnotify file)
+depends=('glos-apps>=0.10.0' 'wine>=11.23' wine-mono wine-gecko bubblewrap vulkan-icd-loader xdg-user-dirs procps-ng libnotify file
+	curl libarchive python)
 makedepends=(librsvg)
 options=(!debug !strip)
 source=("https://github.com/doitsujin/dxvk/releases/download/v$_dxvk/dxvk-$_dxvk.tar.gz"
 	"dxvk-license-$_dxvk::https://raw.githubusercontent.com/doitsujin/dxvk/v$_dxvk/LICENSE"
-	glos-windows glos-windows-inside open-link glos.reg known version glos-windows.desktop glos-windows-app.svg)
+	glos-windows glos-windows-inside glos-webview open-link glos.reg known version glos-windows.desktop glos-windows-app.svg)
 sha256sums=('18798917339c189a6b310f7f72a52fb85bbffc3b2c947b7934b5d271e522405c'
 	'a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64'
-	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
+	SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
 
 package() {
-	install -Dm755 glos-windows glos-windows-inside -t "$pkgdir/usr/lib/glos/"
+	install -Dm755 glos-windows glos-windows-inside glos-webview -t "$pkgdir/usr/lib/glos/"
 	install -Dm755 open-link "$pkgdir/usr/lib/glos/windows/xdg-open"
 	install -Dm644 glos.reg known -t "$pkgdir/usr/share/glos/windows/"
 	# Places are made anew when this changes.

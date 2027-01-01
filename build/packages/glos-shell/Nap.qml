@@ -50,10 +50,11 @@ Scope {
         stdout: SplitParser {
             onRead: line => {
                 if (/PrepareForSleep \(true/.test(line)) {
+                    Desk.asleep = true;
                     if (!nap.ask || Desk.locked) { wait.running = false; return; }
                     late.start(); Desk.lock();
                 } else if (/PrepareForSleep \(false/.test(line)) {
-                    Desk.woke = Date.now(); late.stop(); wait.running = true; nap.screens(true);
+                    Desk.asleep = false; Desk.woke = Date.now(); late.stop(); wait.running = true; nap.screens(true);
                 } else if (/login1\.Session\.Lock \(\)/.test(line)) Desk.lock();
             }
         }

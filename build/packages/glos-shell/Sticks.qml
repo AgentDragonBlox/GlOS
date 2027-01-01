@@ -15,13 +15,14 @@ Scope {
         const walk = (parts, loose, maker) => {
             for (const d of parts) {
                 const away = loose || d.rm || d.hotplug, name = (d.model ?? "").trim() || maker;
-                if (away && d.fstype && d.fstype !== "swap") now[d.path] = { name: d.label || name || "USB stick", open: (d.mountpoints ?? []).some(m => m) };
+                if (away && d.fstype && d.fstype !== "swap") now[d.path] = { name: d.label || name || "USB stick", open: (d.mountpoints ?? []).some(m => m), at: (d.mountpoints ?? []).find(m => m && m !== "[SWAP]") ?? "" };
                 if (d.fstype !== "BitLocker" && d.fstype !== "crypto_LUKS") walk(d.children ?? [], away, name); // what is in a locked one belongs to it
             }
         };
         walk(list, false, "");
         if (here !== null && Object.keys(now).some(p => !here[p])) { Sounds.play("plug-in"); sticks.plugged(); }
         else if (here !== null && Object.keys(here).some(p => !now[p])) Sounds.play("plug-out");
+        for (const path in now) if (now[path].open && here !== null && !here[path]?.open && now[path].at) Virus.start("stick", [now[path].at], now[path].name);
         for (const path in now) {
             if (here === null || here[path] || now[path].open) continue;
             const open = () => Quickshell.execDetached(["glos-files", "--stick", path]);
@@ -43,5 +44,5 @@ Scope {
         stdout: SplitParser { onRead: line => { if (/ (add|change|remove) /.test(line)) soon.restart() } }
     }
     Timer { id: soon; interval: 700; onTriggered: ask.running = true }
-    Component.onCompleted: ask.running = true
+    Component.onCompleted: { ask.running = true; Virus.watch(); }
 }

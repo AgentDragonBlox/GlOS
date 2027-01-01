@@ -64,6 +64,7 @@ PanelWindow {
         id: pad
         x: board.free + 12; y: board.free + 12
         width: board.width - 2 * board.free - 24
+        shown: board.visible
         grow: Fold.grow(board.screen?.width ?? 1440, (board.screen?.height ?? 810) * 0.4)
         letters: typist.rows
         numbers: typist.numbers

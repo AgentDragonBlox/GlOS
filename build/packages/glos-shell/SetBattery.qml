@@ -8,14 +8,7 @@ SetPage {
     id: page
     title: "Battery"
     help: !Machine.hasBattery ? "This computer has no battery. It runs from the socket." : Machine.plugged ? "Plugged in." : "Not plugged in."
-    property int limit: 0 // what the battery stops at, or 0 when it cannot be told to
-    Process {
-        id: look
-        running: true
-        command: ["/usr/lib/glos/glos-charge"]
-        stdout: StdioCollector { onStreamFinished: page.limit = Number(text) || 0 }
-    }
-    Process { id: tell; onExited: look.running = true }
+    Process { id: tell; onExited: Machine.askLimit() }
 
     Rectangle {
         visible: Machine.hasBattery
@@ -52,7 +45,11 @@ SetPage {
             id: words
             anchors { right: parent.right; rightMargin: 18; verticalCenter: parent.verticalCenter }
             width: Math.max(96, left.implicitWidth)
-            PageText { size: 26; strong: true; font.letterSpacing: -0.5; text: Machine.charge + "%" }
+            Row {
+                spacing: 9
+                PageText { id: most; size: 26; strong: true; wrapMode: Text.NoWrap; font.letterSpacing: -0.5; text: Machine.charge + "%" }
+                PageText { visible: Machine.watts > 0; anchors.baseline: most.baseline; faint: true; wrapMode: Text.NoWrap; text: Machine.watts + " W" }
+            }
             PageText { id: left; faint: true; wrapMode: Text.NoWrap; text: Machine.left || (Machine.charging ? "Charging" : "Working out the time") }
         }
     }
@@ -70,7 +67,7 @@ SetPage {
         SetRow { visible: Machine.hasBattery; name: "Show the charge on the taskbar"; Flip { name: "Show the charge on the taskbar"; on: Desk.cellSays; onUsed: Settings.set("barCharge", !on) } }
         SetRow { visible: Machine.hasBattery; name: "Save power when it runs low"; help: "From 20% down, until you plug in."; Flip { name: "Save power when it runs low"; on: Settings.all.saveLow ?? true; onUsed: Settings.set("saveLow", !on) } }
         SetRow { visible: Machine.hasBattery; name: "Lighter glass on battery"; help: "Glass shows the wallpaper, not the windows behind it."; Flip { name: "Lighter glass on battery"; on: Settings.all.glassLight ?? true; onUsed: Settings.set("glassLight", !on) } }
-        SetRow { visible: page.limit > 0; name: "Stop charging at 80%"; help: "Keeps the battery healthy for longer."; Flip { name: "Stop charging at 80%"; on: page.limit <= 80; onUsed: { tell.command = ["pkexec", "--disable-internal-agent", "/usr/lib/glos/glos-admin", "charge", on ? "100" : "80"]; tell.running = true; } } }
+        SetRow { visible: Machine.limit > 0; name: "Stop charging at 80%"; help: "Keeps the battery healthy for longer."; Flip { name: "Stop charging at 80%"; on: Machine.limit <= 80; onUsed: { tell.command = ["pkexec", "--disable-internal-agent", "/usr/lib/glos/glos-admin", "charge", on ? "100" : "80"]; tell.running = true; } } }
     }
     SetGroup {
         title: "When you are away"

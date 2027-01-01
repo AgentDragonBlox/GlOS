@@ -1,0 +1,10 @@
+[Unit]
+Description=Fetches the lists of known viruses once a day
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=1d
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

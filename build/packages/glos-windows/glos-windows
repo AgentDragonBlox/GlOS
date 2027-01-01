@@ -8,6 +8,8 @@
 #   ready                  makes the copy that every new place starts from
 #   list                   ENTRY<TAB>ID<TAB>bytes
 #   remove ID              takes an app away with its place
+#   web                    fetches WebView2, Microsoft's part that shows web pages inside apps. Says "web<TAB>percent" meanwhile
+#   without ID             this app is to do without it
 #
 # What an app can write to lies in "room". Everything beside that is ours, and nothing found in the room is followed out of it.
 set -uo pipefail
@@ -17,14 +19,15 @@ all=$share/glos/windows
 apps=$share/applications
 icons=$share/icons/hicolor/256x256/apps
 inside=/usr/lib/glos/glos-windows-inside
+web=$all/.web
 fail() { echo "$1" >&2; exit "${2:-1}"; }
 
-[[ ${1:-} =~ ^(setup|once|keep|start|remove)$ ]] && { [[ ${2:-} =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]] || fail "not a name for a place"; }
+[[ ${1:-} =~ ^(setup|once|keep|start|remove|without)$ ]] && { [[ ${2:-} =~ ^[a-z0-9][a-z0-9-]{0,59}$ ]] || fail "not a name for a place"; }
 home=$all/${2:-} added=() shown=
 
 # ---- The box around an app: box HOME-OF-THE-PLACE [folder to show] [ro]
 box() {
-	local at=$1 show=${2:-} how=(--bind) run=${XDG_RUNTIME_DIR:-/run/user/$UID} d real folders=() links=
+	local at=$1 show=${2:-} how=(--bind) run=${XDG_RUNTIME_DIR:-/run/user/$UID} d real folders=() links= viewer=()
 	[[ ${3:-} == ro ]] && how=(--ro-bind)
 	for d in DESKTOP:Desktop DOCUMENTS:Documents DOWNLOAD:Downloads MUSIC:Music PICTURES:Pictures VIDEOS:Videos; do
 		real=$(xdg-user-dir "${d%:*}" 2>/dev/null)
@@ -44,11 +47,13 @@ box() {
 		--tmpfs "$HOME" "${folders[@]}" "${show[@]}"
 		--ro-bind "$at/pipes" "$at/pipes" --bind "$at/room" "$at/room"
 	)
+	# One copy of WebView2 for all apps that show web pages with it. The processor draws them: with a graphics card in between they can stay black.
+	if [[ -f $at/web ]] && d=$(view); then args+=(--ro-bind "$web/$d" "/run/webview/$d"); viewer=(GLOS_WEB="$d" WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu); fi
 	for d in /dev/dri /dev/ntsync /dev/input /dev/nvidia*; do [[ -e $d ]] && args+=(--dev-bind "$d" "$d"); done
 	for d in /dev/hidraw*; do [[ -r $d && -w $d ]] && args+=(--dev-bind "$d" "$d"); done # game controllers, which the person may use
 	local env=(HOME="$HOME" USER="${USER:-$(id -un)}" LANG="${LANG:-C.UTF-8}" PATH=/usr/lib/glos/windows:/usr/bin XDG_RUNTIME_DIR="$run"
 		WINEPREFIX="$at/room/prefix" XDG_DATA_HOME="$at/room/share" XDG_CACHE_HOME="$at/room/cache"
-		WINEDEBUG="${GLOS_WINE_TELL:--all}" GLOS_PLACE="$at" GLOS_FOLDERS="$links")
+		WINEDEBUG="${GLOS_WINE_TELL:--all}" GLOS_PLACE="$at" GLOS_FOLDERS="$links" "${viewer[@]}")
 	for d in LC_ALL LC_TIME LC_NUMERIC LC_MONETARY LC_PAPER LC_MEASUREMENT TZ __NV_PRIME_RENDER_OFFLOAD __GLX_VENDOR_LIBRARY_NAME; do [[ -n ${!d:-} ]] && env+=("$d=${!d}"); done
 	# DXVK draws Direct3D with Vulkan, which needs a real graphics card. Without one, Wine's own way is slower but works.
 	if [[ ${GLOS_DXVK:-$(glos-windows --vulkan 2>/dev/null)} == yes ]]; then env+=(WINEDLLOVERRIDES="winemenubuilder.exe=d;d3d8,d3d9,d3d10core,d3d11,dxgi=n,b"); else
@@ -66,6 +71,30 @@ box() {
 }
 pipes() { mkdir -p "$1/pipes" "$1/room"; for p in ask out; do [[ -p $1/pipes/$p ]] || mkfifo "$1/pipes/$p"; done; }
 words() { local w out=(); for w; do out+=("$(printf %s "$w" | base64 -w0)"); done; echo "${out[*]}"; }
+
+# ---- WebView2
+view() { # the version that is here
+	local d; d=$(ls "$web" 2>/dev/null | grep -xE '[0-9]+(\.[0-9]+){3}' | sort -V | tail -1)
+	[[ -n $d ]] && echo "$d"
+}
+needs() { # FILE or FOLDER...: whether it looks for WebView2. Then the number that Microsoft gave that is somewhere in it
+	timeout 25 find -P "$@" -type f \( -iname '*.exe' -o -iname '*.dll' -o -iname '*.msi' \) -size -400M -not -path '*/Microsoft/Edge*' -print0 2>/dev/null |
+		LC_ALL=C timeout 25 xargs -0r grep -laP -m1 'F\x003\x000\x001\x007\x002\x002\x006\x00-\x00F\x00E\x002\x00A' 2>/dev/null | grep -q .
+}
+asks() { # FILE, and "plain" when the person does not want it
+	[[ ${2:-} != plain ]] && ! view >/dev/null || return 1
+	[[ -f $home/web && ! -f $home/plain ]] || needs "$1"
+}
+web_known() { # notes whether what was installed needs it
+	[[ ! -f $home/web && ! -f $home/noweb ]] || return 0
+	local c=$home/room/prefix/drive_c
+	if needs "$c/Program Files" "$c/Program Files (x86)" "$c/ProgramData" "$c/users"; then : >"$home/web"; else : >"$home/noweb"; fi
+}
+web_old() { # every two weeks a newer one is looked for, as its mistakes are mended that often. Not where the internet is paid by size
+	[[ -f $home/web && -f $web/from && -n $(find "$web/from" -mtime +13) ]] || return 0
+	nmcli -t -f GENERAL.METERED device show 2>/dev/null | grep -q ':yes' && return 0
+	setsid -f "$0" web >/dev/null 2>&1 {lock}>&- {alive}>&- {ask}>&- {out}>&-
+}
 
 # ---- The copy that new places start from. Made again when Wine, or what we change in it, is a new version.
 fresh() {
@@ -161,6 +190,7 @@ go() { # what to run, for "inside"
 	words "$@" >&"$ask"
 	flock -u "$lock"
 	touch "$home/seen"
+	if [[ -f $home/web ]] && line=$(view); then exec {using}<>"$web/$line.use"; flock -s "$using"; web_old; fi # it is not taken away under it
 	while :; do
 		box "$home" "$(cat "$home/folder" 2>/dev/null)" "$(cat "$home/how" 2>/dev/null)" serve {lock}>&- {alive}>&- {ask}>&- {out}>&- &
 		box=$!
@@ -184,8 +214,10 @@ go() { # what to run, for "inside"
 		flock -u "$lock"
 	done
 	# Wine's own word on how it went cannot be relied on: "start" says 4 for an app that opened well.
-	[[ -z ${tell:-} || -n $shown ]] || notify-send -a GlOS -i "$icons/glos-windows-${home##*/}-$number.png" "$tell did not open" "It stopped right after it started. It may need something that GlOS cannot run."
+	line=$icons/glos-windows-${home##*/}-${number:-}.png; [[ -f $line ]] || line=glos-windows-app
+	[[ -z ${tell:-} || -n $shown ]] || notify-send -a GlOS -i "$line" "$tell did not open" "It stopped right after it started. It may need something that GlOS cannot run."
 	collect last
+	web_known
 	rm -f "$home/setup"; gone 0
 	flock -u "$alive"; flock -u "$lock"
 	return $last
@@ -244,6 +276,11 @@ show() { # remembers which folder of the person belongs to it: the one the file 
 	printf %s "$folder" >"$home/folder"; printf %s "$2" >"$home/how"
 }
 
+safe() { # before it opens for the first time
+	local virus
+	[[ -x /usr/lib/glos/glos-virus ]] || return 0
+	virus=$(/usr/lib/glos/glos-virus ask "$1" 2>/dev/null) || [[ -z $virus ]] || fail "It holds a virus (${virus:0:80}). GlOS has put it away, so it can do no harm." 7
+}
 named() { [[ -z $1 ]] || tr -d "[:cntrl:]" <<<"$1" | head -c 100 >"$home/name"; }
 
 mkdir -p "$all"
@@ -251,12 +288,16 @@ case ${1:-} in
 ready) fresh ;;
 setup)
 	file=$(realpath -e -- "${3:?}") || fail "The file is gone." 3
+	safe "$file"
 	# An installer replaces the files of the app, which goes wrong while that is open. The box needs a moment to end after its last window.
 	if [[ -d $home/room ]] && ! flock -w 5 "$home/alive" true; then
 		[[ ${5:-} == close ]] || { echo busy; exit 6; }
 		quit; flock -u "$alive"
 	fi
+	if asks "$file" "${6:-}"; then echo web; exit 8; fi
 	place; show "$file" ro; named "${4:-}"; touch "$home/setup"; passing "$file"
+	rm -f "$home/noweb"; [[ ${6:-} != plain ]] || : >"$home/plain"
+	! needs "$file" || : >"$home/web"
 	echo started
 	go setup "$file"
 	if [[ -z $(ls -A "$home/entries" 2>/dev/null) ]]; then # called off, or nothing that could be opened
@@ -264,10 +305,15 @@ setup)
 		echo nothing; exit 5
 	fi
 	# A newer version of something that was there already
-	((${#added[@]})) || for f in "$home"/entries/*; do f=glos-windows-${home##*/}-${f##*/}; printf 'new\t%s\t%s\n' "$f" "$(sed -n 's/^Name=//p' "$apps/$f.desktop")"; done ;;
+	((${#added[@]})) || for f in "$home"/entries/*; do f=glos-windows-${home##*/}-${f##*/}; printf 'new\t%s\t%s\n' "$f" "$(sed -n 's/^Name=//p' "$apps/$f.desktop")"; done
+	[[ ! -f $home/web || -f $home/plain ]] || view >/dev/null || echo weblater ;;
 once)
 	file=$(realpath -e -- "${3:?}") || fail "The file is gone." 3
+	safe "$file"
+	if asks "$file" "${6:-}"; then echo web; exit 8; fi
 	place; show "$file" rw; named "${4:-}"
+	[[ ${6:-} != plain ]] || : >"$home/plain"
+	[[ -f $home/noweb ]] || ! needs "$file" || : >"$home/web"
 	grep -qxF "file:$file" "$home"/entries/* 2>/dev/null || passing "$file"
 	echo started
 	go run "$file" ;;
@@ -281,6 +327,9 @@ start)
 	[[ ${3:-} =~ ^[0-9]+$ && -f $home/entries/$3 ]] || fail "It is not here any more."
 	it=$(<"$home/entries/$3") number=$3
 	tell=$(sed -n "s/^Name=//p" "$apps/glos-windows-${home##*/}-$3.desktop" 2>/dev/null); tell=${tell:-Windows app}
+	if [[ -f $home/web && ! -f $home/plain ]] && ! view >/dev/null; then
+		exec glos-windows --web "$tell" "$icons/glos-windows-${home##*/}-$number.png" "${home##*/}" "$number"
+	fi
 	case $it in
 	file:*)
 		[[ -f ${it#file:} ]] || { notify-send -a GlOS "This app’s file is gone" "It was ${it#file:}"; exit 3; }
@@ -303,6 +352,27 @@ remove)
 	quit
 	for f in "$home"/entries/*; do [[ -f $f ]] && gone "${f##*/}"; done
 	chmod -R u+rwX "$home/room" 2>/dev/null
-	rm -rf "${home:?}" ;;
-*) fail "glos-windows setup|once|keep|start|ready|list|remove" 2 ;;
+	rm -rf "${home:?}"
+	compgen -G "$all/*/web" >/dev/null || rm -rf "${web:?}" ;; # the last one that used it
+without) : >"$home/plain" ;;
+web)
+	exec {one}>"$all/.web-lock"; flock -n "$one" || fail "It is on its way already."
+	mkdir -p "$web"; trap 'rm -rf "${web:?}/.got" "${web:?}/.new"' EXIT; rm -rf "${web:?}/.got" "${web:?}/.new"
+	# Microsoft's own address for it. It leads to the newest one.
+	read -r where size < <(curl -sIL --proto '=https' -m 30 -o /dev/null -w '%{url_effective} %header{content-length}\n' 'https://go.microsoft.com/fwlink/?linkid=2124701')
+	[[ ${where:-} =~ ^https://([a-z0-9-]+\.)+microsoft\.com/[^[:space:]]+\.exe$ && ${size:-} =~ ^[0-9]{7,10}$ ]] || fail "Microsoft did not answer. Check the internet connection."
+	if view >/dev/null && [[ $where == "$(cat "$web/from" 2>/dev/null)" ]]; then touch "$web/from"; exit 0; fi
+	(($(df --output=avail -B1 "$web" | tail -1) > size + 2600000000)) || fail "There is not enough room on the disk. It needs 3 GB for a moment, and then 1 GB."
+	curl -sS --proto '=https' --speed-time 60 --speed-limit 1000 -o "$web/.got" "$where" & got=$!
+	while kill -0 $got 2>/dev/null; do printf 'web\t%s\n' "$(($(stat -c %s "$web/.got" 2>/dev/null || echo 0) * 100 / size))"; sleep 0.5; done
+	wait $got && [[ $(stat -c %s "$web/.got") == "$size" ]] || fail "It did not come through. Check the internet connection."
+	printf 'web\t100\n'
+	version=$(nice /usr/lib/glos/glos-webview "$web/.got" "$web/.new") && [[ $version =~ ^[0-9.]+$ ]] || fail "What Microsoft sent cannot be used here."
+	[[ -d $web/$version ]] || mv "$web/.new/$version" "$web/$version"
+	: >"$web/$version.use"; printf %s "$where" >"$web/from"
+	for old in "$web"/[0-9]*.use; do # older ones, unless an app has them open
+		old=${old%.use}; [[ $old != "$web/$version" ]] || continue
+		exec {was}<>"$old.use"; ! flock -n "$was" || rm -rf "${old:?}" "$old.use"; exec {was}>&-
+	done ;;
+*) fail "glos-windows setup|once|keep|start|ready|list|remove|web|without" 2 ;;
 esac

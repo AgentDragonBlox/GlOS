@@ -1,0 +1,97 @@
+#!/usr/bin/python3 -I
+"""Takes Microsoft's WebView2 out of its installer, without running it: glos-webview INSTALLER FOLDER. Says the version.
+Run here, the installer would leave an updater behind that never rests. Inside it is a tar in LZMA with jumps rewritten (BCJ2), which holds
+the real installer, which holds a 7z, which holds another one."""
+import io, lzma, mmap, os, re, struct, subprocess, sys, tarfile, tempfile
+
+
+def parts(data):
+    """The resources of a Windows program: their names, where they are, how long"""
+    try:
+        pe = struct.unpack_from("<I", data, 60)[0]
+        if data[:2] != b"MZ" or data[pe:pe + 4] != b"PE\0\0": raise ValueError
+        count, size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+        table = pe + 24 + (96 if struct.unpack_from("<H", data, pe + 24)[0] == 0x10B else 112) + 16
+        sections = [struct.unpack_from("<8sIIII", data, pe + 24 + size + 40 * k) for k in range(count)]
+        where = lambda a: next(a - v + at for _, n, v, raw, at in sections if v <= a < v + max(n, raw))
+        base, out = where(struct.unpack_from("<I", data, table)[0]), []
+
+        def walk(at, names):
+            if len(names) > 3: raise ValueError
+            for k in range(sum(struct.unpack_from("<HH", data, base + at + 12))):
+                name, to = struct.unpack_from("<II", data, base + at + 16 + 8 * k)
+                if name >> 31:
+                    n = base + (name & 0x7FFFFFFF)
+                    name = data[n + 2:n + 2 + 2 * struct.unpack_from("<H", data, n)[0]].decode("utf-16-le")
+                if to >> 31: walk(to & 0x7FFFFFFF, names + [name])
+                else: out.append((names + [name], where(struct.unpack_from("<I", data, base + to)[0]), struct.unpack_from("<I", data, base + to + 4)[0]))
+        walk(0, [])
+        return out
+    except (struct.error, StopIteration, ValueError, UnicodeDecodeError):
+        raise SystemExit("This is not the installer of WebView2.")
+
+
+def part(data, *names):
+    for found, at, size in parts(data):
+        if found[:len(names)] == list(names): return data[at:at + size]
+    raise SystemExit("This is not the installer of WebView2.")
+
+
+def jumps(data):
+    """Undoes BCJ2: the targets of calls and jumps lie apart, and a fourth stream says which of them were moved"""
+    size, *long = struct.unpack_from("<5I", data)
+    at, streams = 20, []
+    for n in long: streams.append(data[at:at + n]); at += n
+    main, calls, leaps, coded = streams
+    odds = [1024] * 258
+    span, code, read = 0xFFFFFFFF, int.from_bytes(coded[:5], "big") & 0xFFFFFFFF, 5
+    out, done, call, leap = bytearray(), 0, 0, 0
+    find = re.compile(rb"[\xe8\xe9]|(?<=\x0f)[\x80-\x8f]").search
+    while len(out) < size:
+        # right after a target that was put back, its last byte counts as the one before
+        if out and out[-1] == 0x0F and done < len(main) and main[done] & 0xF0 == 0x80: here = done
+        else:
+            hit = find(main, done)
+            if not hit: out += main[done:done + size - len(out)]; break
+            here = hit.start()
+        out += main[done:here + 1]
+        done = here + 1
+        if len(out) >= size: break
+        b = main[here]
+        which = (out[-2] if len(out) > 1 else 0) if b == 0xE8 else 256 if b == 0xE9 else 257
+        odd = odds[which]
+        bound = (span >> 11) * odd
+        moved = code >= bound
+        if moved: span -= bound; code -= bound; odds[which] = odd - (odd >> 5)
+        else: span = bound; odds[which] = odd + ((2048 - odd) >> 5)
+        if span < 1 << 24: span = span << 8 & 0xFFFFFFFF; code = (code << 8 | (coded[read] if read < len(coded) else 0)) & 0xFFFFFFFF; read += 1
+        if moved:
+            if b == 0xE8: to = int.from_bytes(calls[call:call + 4], "big"); call += 4
+            else: to = int.from_bytes(leaps[leap:leap + 4], "big"); leap += 4
+            out += ((to - len(out) - 4) & 0xFFFFFFFF).to_bytes(4, "little")[:size - len(out)]
+    return out
+
+
+def main(installer, folder):
+    os.makedirs(folder)
+    with open(installer, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        tar = jumps(lzma.LZMADecompressor(format=lzma.FORMAT_ALONE).decompress(part(data, "B", 102)))
+    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+        inner = next((t.extractfile(m).read() for m in t if re.fullmatch(r"(.*/)?MicrosoftEdge\w*_X64_[\d.]+\.exe(\.\{[\w-]+\})?", m.name, re.I) and m.isfile()), None)
+    del tar
+    if inner is None: raise SystemExit("This is not the installer of WebView2.")
+    with tempfile.TemporaryDirectory(dir=folder) as work:
+        with open(os.path.join(work, "a.7z"), "wb") as f: f.write(part(inner, "B7", "MSEDGE.PACKED.7Z"))
+        del inner
+        take = lambda what, into, *more: subprocess.run(["bsdtar", "-x", "--no-same-owner", "--no-same-permissions", "-f", os.path.join(work, what), "-C", into, *more], check=True)
+        take("a.7z", work)
+        os.remove(os.path.join(work, "a.7z"))
+        take("MSEDGE.7z", work)
+        os.remove(os.path.join(work, "MSEDGE.7z"))
+        root = next((at for at, _, files in os.walk(work) if "msedgewebview2.exe" in files and re.fullmatch(r"\d+(\.\d+){3}", os.path.basename(at))), None)
+        if root is None: raise SystemExit("This is not the installer of WebView2.")
+        os.rename(root, os.path.join(folder, os.path.basename(root)))
+    print(os.path.basename(root))
+
+
+if __name__ == "__main__": main(*sys.argv[1:3])

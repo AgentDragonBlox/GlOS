@@ -22,6 +22,7 @@ SetPage {
     }
     SetGroup {
         SetRow { name: "Tile windows"; help: "New windows arrange themselves side by side."; Flip { name: "Tile windows"; on: Machine.tiled; onUsed: Machine.tileWindows(!on) } }
+        SetRow { name: "Open windows"; help: "Windows + Tab shows them."; Choice { name: "Open windows"; options: [{ value: "flip", name: "Flip 3D" }, { value: "flat", name: "Side by side" }]; value: Settings.all.openView ?? "flip"; onPicked: v => Settings.set("openView", v) } }
         SetRow { name: "Several desktops"; help: "Swipe sideways with three fingers on the touchpad, or press Windows and a number."; PageButton { name: "Show"; onUsed: Quickshell.execDetached(["qs", "-p", "/usr/share/glos/shell", "ipc", "call", "desk", "windows", "flat"]) } }
     }
     SetGroup {

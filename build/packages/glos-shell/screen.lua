@@ -126,10 +126,15 @@ end
 function glos_turn(way)
     if way == glos_way or not panel() then return end
     if glos_turning then glos_turning() end -- windows.lua notes where the windows are
+    local glass = hl.plugin and hl.plugin.glos
+    if glass and glass.turn then glass.turn(panel(), way - glos_way) end -- catches the picture of now, which turns into the new one
     glos_way = way
-    glos_draw()
-    hl.config({ input = { touchdevice = { transform = way, output = panel() } } })
-    if glos_turned then hl.timer(glos_turned, { timeout = 80, type = "oneshot" }) end
+    hl.timer(function()
+        if way ~= glos_way then return end
+        glos_draw()
+        hl.config({ input = { touchdevice = { transform = way, output = panel() } } })
+        if glos_turned then hl.timer(glos_turned, { timeout = 80, type = "oneshot" }) end
+    end, { timeout = glass and 45 or 1, type = "oneshot" })
 end
 
 -- A laptop that is closed on the desk goes on with the other screens.

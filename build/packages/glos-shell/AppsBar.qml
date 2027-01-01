@@ -167,9 +167,9 @@ PanelWindow {
                     Accessible.role: Accessible.Button
                     Accessible.name: button.modelData.name + (button.windows.length ? ", open" : "")
                     acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+                    function tell(): void { if (Desk.moves(mapToItem(inner, mouseX, 0).x)) Desk.tip = { at: panel.bar.x + panel.middle(button.index), name: button.modelData.name, app: button.modelData, windows: button.windows } }
                     onContainsMouseChanged: {
-                        if (containsMouse)
-                            Desk.tip = { at: panel.bar.x + panel.middle(button.index), name: button.modelData.name, app: button.modelData, windows: button.windows };
+                        if (containsMouse) tell();
                         else if (Desk.tip?.app === button.modelData)
                             Desk.tip = null;
                     }
@@ -179,6 +179,7 @@ PanelWindow {
                     property bool finger: false
                     onPressed: mouse => { finger = mouse.source === Qt.MouseEventSynthesizedByQt; from = mapToItem(inner, mouse.x, 0).x }
                     onPositionChanged: mouse => {
+                        if (Desk.still) tell();
                         if (!(pressedButtons & Qt.LeftButton) || button.index >= panel.own) return;
                         const way = mapToItem(inner, mouse.x, 0).x - from;
                         if (panel.held < 0 && Math.abs(way) < 16) return;

@@ -19,7 +19,7 @@ Scope {
     function turn(by: int): void { // Flip 3D: the next one comes to the front
         if (!cards.length) return;
         aim = (aim + by + cards.length) % cards.length;
-        Desk.tell(`glos_view_lit(${aim + 1})`);
+        Desk.tell(`glos_view_lit(${aim + 1}, ${by < 0 ? -1 : 1})`);
     }
     // The window under a point. In Flip 3D the front one lies on the others.
     function under(x: real, y: real): int {
@@ -30,10 +30,18 @@ Scope {
         }
         return -1;
     }
-    Connections { target: Desk; function onViewChanged() { view.aim = 0 } }
+    Connections {
+        target: Desk
+        function onViewChanged() { view.aim = 0 }
+        function onChoose() { view.open(view.chosen) }
+        function onStep() { if (view.flip) view.turn(1); else if (view.cards.length) view.aim = (view.aim + 1) % view.cards.length; }
+    }
 
+    property bool sheet: false // stays until it has cleared up (windows.lua)
+    Timer { id: clearing; interval: 480; onTriggered: view.sheet = false }
+    Connections { target: Desk; function onViewChanged() { if (Desk.view) { clearing.stop(); view.sheet = true; } else clearing.restart(); } }
     PanelWindow {
-        visible: Desk.view !== ""
+        visible: view.sheet
         color: "transparent"
         screen: Desk.here
         anchors { left: true; right: true; top: true; bottom: true }
@@ -54,8 +62,8 @@ Scope {
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "glos-view"
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
-        mask: Region { width: over.width; height: over.height - 96 } // the bars and the switch below stay in use
-        HyprlandFocusGrab { windows: [over, choice, ...Desk.bars]; active: over.visible; onCleared: Desk.leaveView("") }
+        mask: Region { width: over.width; height: over.height - 96 } // the bars below stay in use
+        HyprlandFocusGrab { windows: [over, ...Desk.bars]; active: over.visible; onCleared: Desk.leaveView("") }
         onVisibleChanged: if (visible) board.forceActiveFocus()
 
         MouseArea {
@@ -87,7 +95,7 @@ Scope {
                 if (carried) return;
                 const i = view.under(mouse.x, mouse.y);
                 if (i < 0) Desk.leaveView("");
-                else if (view.flip && i !== view.aim) view.turn(i - view.aim);
+                else if (view.flip && i !== view.aim) view.turn((i - view.aim + view.cards.length) % view.cards.length);
                 else view.open(view.cards[i]);
             }
             onWheel: wheel => { const n = Roll.pages(wheel); if (view.flip && n) view.turn(n > 0 ? 1 : -1) }
@@ -109,11 +117,11 @@ Scope {
         Item {
             id: ring
             readonly property var v: view.chosen?.plane ?? [0, 0, 1, 1, 0, 0, 0, 1, 0]
-            visible: opacity > 0
+            visible: opacity > 0 && !Desk.leaving
             opacity: view.flip && view.chosen && !turning.running ? 1 : 0
             Behavior on opacity { enabled: ring.opacity < 1; NumberAnimation { duration: 180 } }
             onVChanged: turning.restart()
-            Timer { id: turning; interval: 400 }
+            Timer { id: turning; interval: 440 }
             width: 600; height: 600 * Math.hypot(v[7], v[6]) / Math.max(1, Math.hypot(v[3] - over.width / 2 * v[5], v[5] * 1700))
             transform: Matrix4x4 {
                 matrix: Qt.matrix4x4(ring.v[3] / ring.width, ring.v[6] / ring.height, 0, ring.v[0],
@@ -140,7 +148,7 @@ Scope {
             id: names
             anchors.fill: parent
             opacity: !view.flip && view.cards.length > 0 ? 1 : 0
-            visible: opacity > 0
+            visible: opacity > 0 && !Desk.leaving
             Behavior on opacity { enabled: names.opacity < 1; SequentialAnimation { PauseAnimation { duration: names.opacity > 0 ? 0 : 260 } NumberAnimation { duration: 180 } } }
             Repeater {
                 model: view.flip ? [] : view.cards
@@ -232,7 +240,7 @@ Scope {
                 return "";
             }
             visible: opacity > 0
-            opacity: !view.flip && all.length > 0 ? 1 : 0
+            opacity: all.length > 0 ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 180 } }
             anchors.horizontalCenter: parent.horizontalCenter
             y: 18
@@ -293,50 +301,6 @@ Scope {
             Sheet { anchors.fill: parent }
             Words { y: 24; width: 380; height: 28; align: Text.AlignHCenter; size: 18; weight: Font.DemiBold; text: desks.all.length > 1 ? "This desktop is empty" : "No windows are open" }
             Words { y: 58; width: 380; height: 22; align: Text.AlignHCenter; size: 14; weight: Font.Normal; text: "Open an app from the taskbar or the start menu." }
-        }
-    }
-
-    // Side by side or Flip 3D, in the gap between the bars.
-    PanelWindow {
-        id: choice
-        readonly property real barEnd: 24 + Windows.barWide
-        visible: Desk.view !== ""
-        color: "transparent"
-        screen: Desk.here
-        anchors { left: true; bottom: true }
-        margins.left: Math.round(((barEnd + Desk.wide - Desk.trayWide) / 2 - 126) / 3) * 3 - 24
-        implicitWidth: 300; implicitHeight: 102
-        exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.layer: WlrLayer.Top
-        WlrLayershell.namespace: "glos-view-switch"
-        mask: Region { x: 24; y: 22; width: 252; height: 60; radius: 30 }
-        BarGlass { anchors.fill: parent; box: Qt.vector4d(24, 22, 252, 60); radius: 30 }
-        Repeater {
-            model: [{ name: "Side by side", way: "flat", path: Icons.grid }, { name: "Flip 3D", way: "flip", path: Icons.flip }]
-            Press {
-                id: half
-                required property var modelData
-                required property int index
-                readonly property bool on: Desk.view === modelData.way
-                x: 31 + 120 * index; y: 29
-                width: 118; height: 46
-                name: modelData.name
-                onUsed: if (!on) Desk.showWindows(modelData.way)
-                Slab {
-                    anchors.fill: parent
-                    visible: half.on || half.lit
-                    glossy: half.on && !Look.black
-                    high: !half.on ? Qt.rgba(1, 1, 1, 0.12) : Look.black ? Qt.rgba(1, 1, 1, 0.2) : "#2a86d8"
-                    upper: half.on && !Look.black ? "#1470c4" : high; lower: half.on && !Look.black ? "#0a5fb0" : high; base: half.on && !Look.black ? "#1a78ca" : high
-                    lit: Qt.vector3d(1, 0.7, 0.6); ring: Qt.vector2d(0.8, 0.25)
-                }
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    height: 46; spacing: 7
-                    Glyph { y: 15; size: 16; thick: 2.4; path: half.modelData.path }
-                    Words { width: implicitWidth; height: 46; size: 13.5; weight: Font.DemiBold; text: half.name }
-                }
-            }
         }
     }
 }

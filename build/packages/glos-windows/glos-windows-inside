@@ -40,6 +40,16 @@ drives
 # When Hyprland gave no answer, the letters stay as they were.
 printf -v dpi %08x "${GLOS_DPI:-0}"
 [[ -z ${GLOS_DPI:-} ]] || grep -q "\"LogPixels\"=dword:$dpi" "$WINEPREFIX/user.reg" || sed -i "s/^\"LogPixels\"=dword:.*/\"LogPixels\"=dword:$dpi/" "$WINEPREFIX/user.reg"
+# WebView2 lies outside, for all apps together. They find it where Microsoft would have put it.
+if [[ -n ${GLOS_WEB:-} ]] && ! { grep -aqF "\"pv\"=\"$GLOS_WEB\"" "$WINEPREFIX/system.reg" && grep -aqF 'AppDefaults\\msedgewebview2.exe' "$WINEPREFIX/user.reg"; }; then
+	d="$c/Program Files (x86)/Microsoft/EdgeWebView"; mkdir -p "$d"
+	[[ -e $d/Application && ! -L $d/Application ]] || ln -sfn /run/webview "$d/Application"
+	at='C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\Application' key='HKEY_LOCAL_MACHINE\Software\Wow6432Node\Microsoft\EdgeUpdate' id='{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+	# Told that this is Windows 7, it draws in a way that Wine shows. In the way of newer ones it stays white.
+	printf '%s\n' 'Windows Registry Editor Version 5.00' '' "[$key\Clients\\$id]" "\"pv\"=\"$GLOS_WEB\"" '"name"="Microsoft Edge WebView2 Runtime"' "\"location\"=\"$at\"" '' \
+		"[$key\ClientState\\$id]" "\"EBWebView\"=\"$at\\\\$GLOS_WEB\"" '' '[HKEY_CURRENT_USER\Software\Wine\AppDefaults\msedgewebview2.exe]' '"Version"="win7"' >/tmp/web.reg
+	wine reg import /tmp/web.reg
+fi
 exec 3<"$GLOS_PLACE/pipes/ask"
 idle=0
 while :; do

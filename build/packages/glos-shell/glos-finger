@@ -6,7 +6,26 @@
 #                   waits for a finger
 #   feel            signing in waits for the finger. greetd cannot break off a wait, so the sign-in screen leaves a file with
 #                   that number when a password is typed instead, and this gives up at once.
+#   wake            after the computer slept. A reader is a new device then, and the service may still hold the old one:
+#                   it starts afresh, and a reader that stays silent is switched off and on
 export LC_ALL=C.UTF-8
+if [[ ${1:-} == wake ]]; then
+	f=net.reactivated.Fprint list=/usr/lib/udev/hwdb.d/60-autosuspend-libfprint-2.hwdb
+	for try in 1 2 3; do
+		timeout 5 systemctl stop fprintd.service
+		at=$(busctl --timeout=5 --json=short call $f /net/reactivated/Fprint/Manager $f.Manager GetDefaultDevice 2>/dev/null | grep -o '/net/[A-Za-z0-9/_]*')
+		said=$([[ -n $at ]] && busctl --timeout=8 call $f "$at" $f.Device Claim s root 2>&1) && [[ -n $at ]] && exit 0
+		[[ $said == *"in use"* || $said == *"already"* ]] && exit 0 # somebody waits for a finger again
+		for d in /sys/bus/usb/devices/*/; do
+			[[ -r $d/idVendor && -w $d/authorized ]] || continue
+			read -r vendor <"$d/idVendor"; read -r product <"$d/idProduct"
+			grep -qi "^usb:v${vendor}p${product}" "$list" || continue
+			echo 0 >"$d/authorized"; sleep 0.4; echo 1 >"$d/authorized"
+		done
+		sleep 1.2
+	done
+	exit 1
+fi
 if [[ ${1:-} != state ]]; then
 	IFS= read -r -d '' word || true
 	[[ $word =~ ^$'\001finger'([0-9]{1,16})$ ]] || exit 1

@@ -2,7 +2,8 @@
 {"name":"Coming from Windows","asks":[
 ["Where are my drives C and D?","drive disk partition volume explorer my computer","In Files, under This computer. Volumes of Windows are there too, and you can open what is on them.","files:computer:","Open This computer"],
 ["How do I get apps?","install program software download exe store","The App store has most of them. For a start, choose from the ones most people want.","Picks","Choose apps"],
-["Can I run a Windows program?","exe msi setup wine windows app","Yes. Download it and double-click it in Files. GlOS gets the rest ready the first time. Programs that guard themselves deeply, like Microsoft 365 or some online games, do not work.","files:downloads","Open Downloads"],
+["Can I run a Windows program?","exe msi setup wine windows app","Yes. Download it and double-click it in Files. GlOS gets the rest ready the first time. Some online games do not work. Microsoft 365 works in the browser, at office.com.","files:downloads","Open Downloads"],
+["Can I use Word and Outlook from Microsoft?","office 365 microsoft webview2 excel powerpoint install setup","In the browser, at office.com. Their Windows versions do not run here yet. LibreOffice and ONLYOFFICE open the same files.","web:https://office.com","Open office.com"],
 ["How do I remove an app?","uninstall delete program","Right-click it in the start menu or on the desktop and choose Uninstall, or do it in Settings.","Apps","Open Apps"],
 ["What opens Word, Excel and PowerPoint files?","docx xlsx pptx office documents microsoft","LibreOffice and ONLYOFFICE both do. Pick one in Choose apps.","Picks","Choose apps"],
 ["Where is the Task Manager?","slow stuck hang program ctrl shift esc processes","It is called System monitor. Ctrl + Shift + Esc opens it too.","app:glos-monitor","Open System monitor"],
@@ -10,7 +11,9 @@
 {"name":"Windows and desktops","asks":[
 ["How do I put two windows side by side?","snap split half tile arrange","Drag one to the left or right edge of the screen, or press Windows + \u2190 or \u2192.","",""],
 ["How do I use several desktops?","virtual workspace spaces swipe","Windows + Page Down goes to the next one, and three fingers sideways on the touchpad too. Windows + Tab shows them all.","spaces","Show them"],
+["What can I do with my fingers on the screen?","touch touchscreen gesture swipe pinch tablet","Two fingers scroll and zoom. Three or more: together puts the window away, apart fills the screen, up shows the open windows, down the desktop, sideways the next desktop.","",""],
 ["How do I pin an app to the taskbar?","unpin taskbar start icon","Right-click the app anywhere and choose Pin to taskbar.","",""],
+["How do I put an app or a file on the desktop?","shortcut link icon pin drag move","Drag it there from Files, or right-click it and choose Add to desktop. Icons can be dragged to where you like them.","app:glos-files","Open Files"],
 ["How do I add gadgets?","widgets clock weather desktop","Right-click the desktop and choose Gadgets, or do it in Settings.","Desktop/Gadgets","Open Desktop"],
 ["How do I change the glass or go dark?","theme night black blue clear colour look","Pick Clear, Blue or Black glass, and day or night, in Appearance.","Appearance","Open Appearance"]]},
 {"name":"Pictures, copies and files","asks":[
@@ -25,7 +28,8 @@
 ["How do I connect Bluetooth headphones?","wireless pair earphones speaker mouse","Set them to pairing, then pick them in Devices.","Devices","Open Devices"],
 ["How do I add a printer?","print scan scanner","Plug it in, or have it on the same network. It appears by itself in Devices.","Devices/Printers","Open Devices"],
 ["How do I link my phone?","android iphone messages notifications kde connect","Switch on Phone link, and install KDE Connect on the phone.","Phone","Open Phone"],
-["How do I use a second screen?","monitor display hdmi projector extend mirror","Plug it in. Arrange them, or show the same on both, in Display.","Display","Open Display"]]},
+["How do I use a second screen?","monitor display hdmi projector extend mirror","Plug it in. Arrange them, or show the same on both, in Display.","Display","Open Display"],
+["The touchpad scrolls too fast or too slowly","scroll speed mouse trackpad two fingers","Change the scrolling speed in Devices. Quick swipes always go further than slow ones.","Devices/Scrolling speed, touchpad","Open Devices"]]},
 {"name":"When something is wrong","asks":[
 ["There is no sound","quiet silent speaker mute audio","See whether it plays through the right thing. Headphones and screens can take over the sound.","Sound","Open Sound"],
 ["The internet does not work","wifi offline connection network dns","See whether Wi-Fi is on and has a network. Switching it off and on again often helps.","Internet","Open Internet"],
@@ -36,7 +40,7 @@
 ["The clock is wrong","time zone date hour","Pick where you are in Time. The clock of Windows stays right too.","Time","Open Time"],
 ["Something else is wrong","bug problem support contact report","Look whether somebody had it before, or tell us. It is public, so leave out anything private.","web:https://github.com/AgentDragonBlox/GlOS/issues","Open the page"]]},
 {"name":"Safety","asks":[
-["Do I need a virus scanner?","antivirus malware protection security","No. Get apps from the App store, let updates in, and do not run commands from strangers.","Updates","Open Updates"],
+["Is there a virus scanner?","antivirus virus malware protection security defender","Yes. It looks at downloads, USB sticks and Windows apps by itself. Right-click anything in Files to check it. It only runs while it looks.","Privacy/Look for viruses","Open Privacy"],
 ["Is my disk locked?","encrypted bitlocker encryption","If you chose it when installing, yes: GlOS asks for its password before it starts.","Privacy","Open Privacy"],
 ["An app cannot be reached by others","firewall port server game host","The firewall keeps others out until you let them in.","Privacy/Firewall","Open Privacy"],
 ["What does GlOS send about me?","telemetry tracking data privacy","Nothing about you. It asks for updates and the time, and for the weather if you use that gadget.","Privacy","Open Privacy"]]}

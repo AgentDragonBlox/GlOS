@@ -144,8 +144,13 @@ Files lists the drives of Windows and other systems inside the computer, next to
 ## Scrolling
 
 - **Touchpad and mouse** have a switch each (`glos_hands` in `desktop.lua`). Hyprland turns the wheel around, but does not tell the apps that it did.
+- **The touchpad gets faster with the fingers** (`onScroll` in the glass plugin), for all apps at once. Hyprland alone always moves ten points for a millimetre. Here slow fingers move the page five, quick ones fourteen and more, and each further swipe in the same direction within half a second adds to it. `padSpeed` in Settings moves the whole curve.
 - **Volume and brightness** share one small bar over the clock and one sound (`VolumePop.qml`). The keys for brightness go through the desktop (`glos:brighter`, `glos:dimmer`), so they also dim a screen without a backlight, and never turn one off. What another program changes is seen in `/sys/class/backlight`.
 - **Things that go in steps**, such as the volume or the months, use `Roll.qml`. A touchpad sends dozens of small moves where a wheel sends one, and up is always louder.
+
+## Fingers on the screen
+
+Two fingers belong to what is in the window, three or more to the window itself (the glass plugin counts them, `windows.lua` does the rest): together puts it away or back to its size, apart fills the screen, up shows the open windows, down the desktop, sideways the next desktop. One finger moves a window only by its top row, so scrolling never does. The glass plugin passes the fingers on.
 
 ## Laptops that fold back
 
@@ -172,6 +177,7 @@ Files lists the drives of Windows and other systems inside the computer, next to
 
 ## Battery, screen size
 
+- **The time left** comes from what the battery holds and how fast it empties, evened out so that one busy second does not make hours disappear. Above an hour it is rounded to five minutes. While it charges, the watts that go into it stand next to the charge, where the computer tells them (`Machine.qml`).
 - **Stop charging at 80%** is `glos-charge`, and `glos-charge.service` sets it again at every start. A Dell only keeps to the numbers in the charging mode "Custom" (`charge_types`), so GlOS chooses that and puts the old mode back at 100%.
 - **Resolution** offers what the screen lists. Unless somebody answers "Keep" within 15 seconds, the old one comes back (`SetDisplay.qml`).
 
@@ -215,6 +221,7 @@ Opening an `.exe` or `.msi` starts `glos-windows`, a small window of `glos-apps`
 - **The folder for a person's own apps** (`~/.local/share/applications`) has to be there before the desktop starts, or it does not notice new apps in it. `glos-session` makes it.
 - **Installing over an app that is open** first offers to close it.
 - **The robot does not try Windows apps.** It only looks whether Wine and the rest fit together. After a new Wine, install one by hand.
+- **WebView2** is Microsoft's part that shows web pages inside apps. `glos-windows` looks for its number in the files of an app, and the window asks before it is fetched (about 300 MB) from Microsoft. Microsoft's own installer would work, but leaves an updater running for ever. So `glos-webview` takes the files out of it without running anything. One copy in `windows/.web` serves all apps, is replaced every two weeks or later when an app is started, and goes with the last app that used it. Two things make it draw: Wine tells it that this is Windows 7, and the processor draws (`--disable-gpu`).
 - `glos-windows/known` lists programs that GlOS has itself, that are better from the App store, or that cannot work.
 - What cannot run: games with strict anti-cheat, programs that bring a driver, and today's Microsoft 365 and Adobe apps. Tried so far: 7-Zip (`.exe` and `.msi`), Notepad++, and small test programs (.NET, Direct3D 11, web links). No games.
 
@@ -292,6 +299,17 @@ A GlOS that is installed already gets the address with `sudo /usr/lib/glos/glos-
 - **Only the test bench** has SSH, a person without a password and `sudo` without asking. To see that none of it gets into an image, look into `/var/tmp/glos-iso/system` after making one: `etc/shadow`, `etc/sudoers.d`, `etc/systemd/system`, and no `glos-testbench` in `var/lib/pacman/local`.
 - **Whoever can change the repository** can change what the robot signs. So the account on GitHub needs two-step sign-in. The robot's tools are named by their exact content in `night.yml`; change that line on purpose when they get a new version.
 
+## Virus scanner
+
+`glos-virus` looks with ClamAV. Its first lines list what it can do. Nothing of it stays in memory: it needs about 1 GB and 7 seconds for the lists each time, and more for an installer, which it unpacks first.
+
+- **When:** something new in Downloads, a USB stick, a Windows app before it opens for the first time, and whatever somebody asks for in Files or Settings. `Virus.qml` in the shell decides that and says what came of it.
+- **What is found is put away**, not deleted: to `~/.local/share/glos/virus`, where nothing can open it. Settings, Privacy gives it back or deletes it.
+- **The scanner reads what strangers made**, so it runs in a box: it can read but not write, and has no network.
+- **The lists** come from ClamAV once a day (`glos-virus-lists.timer`), about 110 MB the first time. Without them it says "Not checked".
+- **Downloads** is watched with a `FolderListModel`. That tells of new files while it is still loading, so only its status is listened to.
+- **To try it** use the EICAR test file, which every scanner knows and which does nothing.
+
 ## The disk lock
 
 `glos-lock` does everything with the lock (LUKS2); the installer, Settings and Files only ask it. Its first lines say what each word does.
@@ -336,7 +354,7 @@ A GlOS that is installed already gets the address with `sudo /usr/lib/glos/glos-
 
 ## Sounds
 
-Everything in GlOS plays its sounds with `glos-sound NAME`. That is the only place that looks at the switches in Settings, Sound (`sounds` and `soundsOff`). The files are `sound-*.wav` in `packages/glos-shell`, written by `sounds.py` there.
+Everything in GlOS plays its sounds with `glos-sound NAME`, except the keyboard on the screen: its clicks would come too late, so `KeysClick.qml` keeps them ready while it shows. `glos-sound` is the only other place that looks at the switches in Settings, Sound (`sounds` and `soundsOff`). The files are `sound-*.wav` in `packages/glos-shell`, written by `sounds.py` there.
 
 - **When:** signing in and leaving, messages, important messages, reminders, low battery, charger and USB sticks, volume and brightness, a question for the password, a wrong one, and emptying the trash. Clicks, windows and menus are silent, and so is what a person just did, such as a picture of the screen.
 - **Messages** stay silent with Do not disturb, when one only replaces an older one, and when the app asks for no sound. Several at once ring once. Nothing rings over the welcome.
@@ -366,6 +384,10 @@ Every choice is kept in `~/.config/glos/settings.json`. The desktop and all wind
 | `clock12` | `true` writes 2:05 PM |
 | `dateFormat` | The date on the taskbar: `dd/MM/yyyy`, `MM/dd/yyyy`, or nothing for Fri 1 Jan |
 | `naturalScroll`, `padScroll` | The page follows the wheel (usually not), and the fingers on a touchpad (usually) |
+| `padSpeed` | How far the touchpad scrolls, 0 to 100 |
+| `openView` | How Windows + Tab shows the windows: `flip`, or `flat` for side by side |
+| `wifiRoam` | `false` stays on a weak Wi-Fi although a known one is much stronger |
+| `virus` | `false` stops looking at downloads, USB sticks and Windows apps |
 | `quickSignIn` | `false` waits for Enter after a password |
 | `powerKey`, `powerHold` | What the power button does when it is pressed, and when it is held: `sleep`, `dark`, `off` or `none` |
 | `powerTells` | `false` once the computer turned out not to say how long its power button is held |

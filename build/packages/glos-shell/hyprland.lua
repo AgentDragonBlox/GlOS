@@ -17,6 +17,7 @@ hl.config({
         rounding_power = 2,
         shadow = { enabled = true, range = 80, render_power = 2, scale = 0.92, offset = "0 24", color = 0x75001846 },
     },
+    render = { expand_undersized_textures = false }, -- a window that grows faster than its app draws: stretched for a moment, not smeared
     ecosystem = { no_update_news = true, no_donation_nag = true },
     misc = { force_default_wallpaper = 0, disable_hyprland_logo = true, disable_splash_rendering = true, background_color = "rgb(000000)",
         disable_autoreload = true }, -- or an update shows its half-written files as errors

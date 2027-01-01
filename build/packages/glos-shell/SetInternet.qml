@@ -61,11 +61,12 @@ SetPage {
 
     SetGroup {
         SetRow { visible: Machine.wifi !== null; name: "Wi-Fi"; Flip { name: "Wi-Fi"; on: Machine.wifiOn; onUsed: Machine.flipWifi() } }
+        SetRow { visible: Machine.wifi !== null; name: "Move to stronger Wi-Fi"; help: "When this one is weak and one you used before is much stronger."; Flip { name: "Move to stronger Wi-Fi"; on: Settings.all.wifiRoam ?? true; onUsed: Settings.set("wifiRoam", !on) } }
         SetRow { visible: Machine.wifi !== null || Machine.radio !== null; name: "Flight mode"; help: "Turns off everything wireless."; Flip { name: "Flight mode"; on: Machine.flight; onUsed: Machine.setFlight(!on) } }
         SetRow { visible: Machine.wifi === null; name: "Wi-Fi"; help: "No Wi-Fi was found in this computer."; PageText { faint: true; text: "Not here" } }
     }
 
-    Binding { target: Machine.wifi; property: "scannerEnabled"; value: page.visible; when: Machine.wifi !== null }
+    Binding { target: Machine; property: "listsToo"; value: page.visible }
     property string asking: ""
     property string wrong: ""
     SetGroup {
@@ -88,14 +89,14 @@ SetPage {
                     bad: page.wrong === net.modelData.name
                     help: bad ? "It did not connect. Check the password." : net.modelData.connected ? "" : Machine.isOpen(net.modelData) ? "Open to anyone. Avoid banking here." : net.modelData.known ? "Used before" : ""
                     PageButton { visible: net.modelData.known && !net.modelData.connected; name: "Forget"; onUsed: net.modelData.forget() }
-                    PageText { visible: net.modelData.connected || net.modelData.stateChanging; faint: true; text: net.modelData.connected ? "Connected" : "Connecting\u2026" }
+                    PageText { anchors.verticalCenter: parent.verticalCenter; visible: net.modelData.connected || net.modelData.stateChanging; faint: true; text: net.modelData.connected ? "Connected" : "Connecting\u2026" }
                     PageButton {
                         visible: !net.modelData.stateChanging
                         name: net.modelData.connected ? "Disconnect" : "Connect"
                         onUsed: {
                             page.wrong = "";
                             if (net.modelData.connected) net.modelData.disconnect();
-                            else if (net.modelData.known || Machine.isOpen(net.modelData)) net.modelData.connect();
+                            else if (net.modelData.known || Machine.isOpen(net.modelData)) Machine.join(net.modelData);
                             else page.asking = net.asked ? "" : net.modelData.name;
                         }
                     }
@@ -105,7 +106,7 @@ SetPage {
                     spacing: 8
                     bottomPadding: 10
                     Field { id: password; width: net.width - 100; onPage: true; secret: true; path: Icons.lock; hint: "Password for " + net.modelData.name; onVisibleChanged: { text = ""; if (visible) input.forceActiveFocus(); } onAccepted: join.used(); onEscaped: page.asking = "" }
-                    PageButton { id: join; blue: true; height: 30; width: 92; name: "Connect"; enabled: password.text.length >= 8; onUsed: if (enabled) { const p = password.text; page.asking = ""; net.modelData.connectWithPsk(p); } }
+                    PageButton { id: join; blue: true; height: 30; width: 92; name: "Connect"; enabled: password.text.length >= 8; onUsed: if (enabled) { const p = password.text; page.asking = ""; Machine.join(net.modelData, p); } }
                 }
             }
         }

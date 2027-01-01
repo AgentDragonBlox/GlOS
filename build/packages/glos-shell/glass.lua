@@ -177,7 +177,6 @@ if hg then
     place("glos-guide", "glos-sheet", 39, 39, 39, 39, 28)
     place("glos-clips", "glos-sheet", 39, 39, 39, 39, 28)
     place("glos-behind", "glos-view", 0, 0, 0, 0, 0)
-    place("glos-view-switch", "glos-bar", 22, 24, 20, 24, 30)
     if hl.plugin.glos then hl.plugin.glos.look({ lights = glos_setting("buttons") == "lights" }) end
     glos_ease(glos_setting("glassEase") ~= "false", false)
 end

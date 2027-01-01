@@ -7,8 +7,9 @@ A Linux desktop made of glass, built on Arch Linux and Hyprland.
 - Floating glass taskbar, start menu, search, Control Centre and gadgets, in Clear, Blue or Black, light or dark
 - Its own Files, Settings, Terminal, Calendar, System monitor and Calculator
 - An installer that can put it next to Windows, or divide the disk as you like, with Secure Boot on
-- Disk lock, backup, firewall, printing, phone link, several desktops and screens
-- Windows apps through Wine
+- Disk lock, backup, firewall, virus scanner, printing, phone link, several desktops and screens
+- Windows apps through Wine, with WebView2 from Microsoft for those that need it
+- Touchscreen gestures, a keyboard on the screen, and a picture that turns with the laptop
 - Its own sounds of glass and water
 - No telemetry
 

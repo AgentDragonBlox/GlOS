@@ -1,12 +1,12 @@
 # The GlOS apps: Files, Terminal, Calculator, System monitor and Calendar. Settings is part of glos-shell.
 
 pkgname=glos-apps
-pkgver=0.9.3
+pkgver=0.10.0
 pkgrel=1
 pkgdesc='The apps that come with GlOS'
 arch=(x86_64)
 license=(GPL-3.0-or-later)
-depends=('glos-ui>=0.14.2' glos-shell hwdata qt6-declarative qt6-svg gcc-libs libarchive util-linux xdg-utils glib2 desktop-file-utils shared-mime-info
+depends=('glos-ui>=0.14.3' glos-shell hwdata qt6-declarative qt6-svg gcc-libs libarchive util-linux xdg-utils glib2 desktop-file-utils shared-mime-info
 	xdg-desktop-portal xdg-desktop-portal-gtk xdg-desktop-portal-hyprland kholidays bubblewrap poppler sane ffmpegthumbnailer qt6-imageformats gnome-text-editor loupe celluloid gvfs gvfs-smb wsdd avahi python-gobject)
 makedepends=(cmake)
 options=(!debug)

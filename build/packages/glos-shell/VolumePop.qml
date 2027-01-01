@@ -3,26 +3,28 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 
-// The volume or the brightness, shown for a moment when it changes and nothing on screen shows it already.
+// The volume, the brightness or the light under the keys, shown for a moment when it changes and nothing on screen shows it already.
 // While the power button is held, it fills up to what comes next.
 Scope {
     id: pop
-    property bool light: false // the brightness, not the volume
+    property string what: "sound" // or "screen" or "keys"
+    readonly property bool light: what !== "sound"
     property bool ready: false // the first value at the start is not a change
 
     Connections {
         target: Machine
-        function onVolumeChanged() { pop.rise(false) }
-        function onMutedChanged() { pop.rise(false) }
-        function onDimmed() { pop.rise(true) }
+        function onVolumeChanged() { pop.rise("sound") }
+        function onMutedChanged() { pop.rise("sound") }
+        function onDimmed() { pop.rise("screen") }
         function onSpeakerChanged() { other.restart() }
     }
+    Connections { target: KeyLight; function onChanged() { pop.rise("keys") } }
     Timer { interval: 3000; running: true; onTriggered: pop.ready = true }
     Timer { id: other; interval: 700 } // something else plays now: its volume is another one, but nobody changed it
     Timer { id: tap; interval: 150; onTriggered: if (!Machine.silent && (pop.light || !other.running)) Sounds.play("volume") } // once the key or the slider is let go
-    function rise(lit: bool): void {
+    function rise(of: string): void {
         if (!ready) return;
-        light = lit;
+        what = of;
         power = false;
         tap.restart();
         if (Desk.open === "control") return;
@@ -51,17 +53,17 @@ Scope {
         TipGlass { id: glass; x: 15; y: 15; width: 216; height: 42; radius: 21 }
         Shaded {
             anchors.fill: glass
-            Glyph { visible: pop.power || pop.light; x: 15; y: 12; size: 18; path: pop.power ? "M12 3v8M7.200 6.200a7.800 7.800 0 1 0 9.600 0" : Icons.sun }
+            Glyph { visible: pop.power || pop.light; x: 15; y: 12; size: 18; path: pop.power ? "M12 3v8M7.200 6.200a7.800 7.800 0 1 0 9.600 0" : pop.what === "keys" ? Icons.keys : Icons.sun }
             StatusMark { visible: !pop.power && !pop.light; x: 14; y: 11; kind: "sound"; off: Machine.silent; level: Machine.volume }
         }
         Slab { x: 60; y: 32; width: 110; height: 8; radius: 5; high: Qt.rgba(0, 14 / 255, 32 / 255, 0.38); dent: Qt.vector3d(1, 3, 0.45); lip: 0.2 }
         Rectangle {
             x: 60; y: 32
-            width: Math.max(8, 110 * Math.min(100, pop.power ? pop.filled : pop.light ? Machine.brightness : Machine.volume) / 100); height: 8
+            width: Math.max(8, 110 * Math.min(100, pop.power ? pop.filled : pop.what === "keys" ? KeyLight.share : pop.light ? Machine.brightness : Machine.volume) / 100); height: 8
             radius: 4
             visible: pop.power || pop.light || !Machine.silent
             gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#8fe4ff" } GradientStop { position: 1; color: "#2f9fee" } }
         }
-        Words { x: 172; y: 15; width: 48; height: 42; align: Text.AlignRight; size: 13; weight: Font.DemiBold; text: pop.power ? ({ off: "Off", sleep: "Sleep", dark: "Dark" })[Desk.button.hold] ?? "" : pop.light ? Machine.brightness + "%" : Machine.muted ? "Off" : Machine.volume + "%" }
+        Words { x: 172; y: 15; width: 48; height: 42; align: Text.AlignRight; size: 13; weight: Font.DemiBold; text: pop.power ? ({ off: "Off", sleep: "Sleep", dark: "Dark" })[Desk.button.hold] ?? "" : pop.what === "keys" ? KeyLight.now : pop.light ? Machine.brightness + "%" : Machine.muted ? "Off" : Machine.volume + "%" }
     }
 }

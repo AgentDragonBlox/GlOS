@@ -11,6 +11,7 @@ Item {
     property bool plain: false // for a password only: no Ctrl, arrows and so on
     signal wrote(string character, bool ctrl, bool alt)
     signal pressed(int key, bool shift, bool ctrl, bool alt)
+    property bool shown: visible // its window too, for what is only needed then
     signal away
 
     property string page: "abc" // or "123" or "more"
@@ -91,6 +92,7 @@ Item {
     Timer { id: again; onTriggered: { if (pad.held) { pad.use(pad.held); interval = 45; restart(); } } }
     onVisibleChanged: { lit = {}; again.stop() }
 
+    Loader { id: click; active: pad.shown && Sounds.on && !Sounds.off.includes("key"); source: "KeysClick.qml" }
     Loader {
         id: fingers
         anchors { fill: parent; margins: -10 }
@@ -112,6 +114,7 @@ Item {
                     pad.held = k.repeat ? k : null;
                     if (k.repeat) { again.interval = 420; again.restart(); } else again.stop();
                     pad.lit = Object.assign({}, now);
+                    click.item?.play(k); // not for each letter that a held key takes away
                     pad.use(k);
                 }
             }

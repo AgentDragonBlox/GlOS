@@ -43,6 +43,40 @@ SetPage {
             Flip { visible: Machine.ear !== null; name: "Microphone"; on: !Machine.deaf; onUsed: Machine.setDeaf(on) }
         }
     }
+    // The desktop does the looking, also when Settings is closed.
+    property var look: ({ doing: "", share: 0, last: null })
+    readonly property bool looking: look.doing === "home" || (look.waits ?? false)
+    function tell(what: string): void { Quickshell.execDetached(["qs", "-p", "/usr/share/glos/shell", "ipc", "call", "virus", what]); soon.restart() }
+    Timer { id: soon; interval: 300; onTriggered: state.running = true }
+    Process {
+        id: state
+        running: true
+        command: ["qs", "-p", "/usr/share/glos/shell", "ipc", "call", "virus", "state"]
+        stdout: StdioCollector { onStreamFinished: { const was = page.looking; try { page.look = JSON.parse(text) } catch (e) {} if (was && !page.looking) Virus.refresh(); } }
+    }
+    Timer { interval: 1000; repeat: true; running: page.visible; onTriggered: state.running = true }
+    Timer { interval: 5000; repeat: true; running: page.visible; triggeredOnStart: true; onTriggered: Virus.refresh() }
+    SetGroup {
+        title: "Viruses"
+        SetRow { name: "Look for viruses"; help: "In downloads, on USB sticks, and in Windows apps before they open."; Flip { name: "Look for viruses"; on: Virus.on; onUsed: Settings.set("virus", !on) } }
+        SetRow {
+            name: "Your files"
+            help: page.looking ? "Checking\u2026 " + Math.round(page.look.share * 100) + " %" : page.look.last?.why ? "They could not be checked." : page.look.last ? (page.look.last.bad ? page.look.last.bad + " found." : "No virus found.") : ""
+            PageButton { enabled: page.looking || Virus.lists > 0; name: page.looking ? "Stop" : "Check now"; onUsed: page.tell(page.looking ? "stop" : "home") }
+        }
+        SetRow { name: "Known viruses"; PageText { faint: true; text: Virus.lists ? (new Date(Virus.lists * 1000).toDateString() === new Date().toDateString() ? "From today" : "From " + Qt.formatDate(new Date(Virus.lists * 1000), "d MMMM")) : "Comes with the internet" } }
+        Repeater {
+            model: Virus.kept
+            SetRow {
+                id: shut
+                required property var modelData
+                name: modelData.name
+                help: "Put away. It holds " + modelData.virus + "."
+                PageButton { name: "Put back"; onUsed: Virus.back(shut.modelData.id) }
+                PageButton { name: "Delete"; onUsed: Virus.drop(shut.modelData.id) }
+            }
+        }
+    }
     SetGroup {
         title: "Firewall"
         SetRow { name: "Firewall"; bad: Wall.wrong !== "" || !Wall.on; help: Wall.wrong || (Wall.on ? "Others on your network cannot reach this computer." : "Anyone on your network can try to reach this computer."); Flip { name: "Firewall"; on: Wall.on; enabled: !Wall.busy; onUsed: Wall.change(on ? "off" : "on") } }

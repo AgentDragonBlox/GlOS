@@ -38,7 +38,7 @@ PanelWindow {
     // ---- What the keys do. Letters go by what is printed on the person's own keyboard.
     readonly property var works: ({
         super: {
-            super: ["Start menu", () => Desk.toggle("start")], tab: ["Open windows", () => Desk.showWindows(Settings.all.view ?? "flat")], enter: ["Terminal", () => Apps.open(Apps.named("Terminal"))],
+            super: ["Start menu", () => Desk.toggle("start")], tab: ["Open windows", () => Desk.showWindows(Desk.viewWay)], enter: ["Terminal", () => Apps.open(Apps.named("Terminal"))],
             print: ["Screenshot", () => Desk.shoot(false)], s: ["Screen-\nshot", () => Desk.shoot(false)], "1": ["Desktop 1", () => Spaces.go("1")], "2": ["Desktop 2", () => Spaces.go("2")], "3": ["Desktop 3", () => Spaces.go("3")], "4": ["and so on"], r: [Film.on ? "Stop recording" : "Record screen", () => Desk.film()], l: ["Lock", () => Desk.lock()], m: ["Show desktop", () => Windows.showDesktop()],
             k: ["All keys", null], minus: ["Magnify less", () => Desk.tell("glos_zoom(-1)")], equal: ["Magnify", () => Desk.tell("glos_zoom(1)")], v: ["Copied before", () => Desk.showClips(false)], ".": ["Emoji", () => Desk.showClips(true)], a: ["Read aloud", () => Quickshell.execDetached(["/usr/lib/glos/glos-aloud", "say"])], u: ["Access-\nibility", () => Apps.settings("Accessibility")], space: Boards.second ? ["Other keyboard", () => Boards.swap()] : null, q: ["Close window", () => Desk.tell("hl.dispatch(hl.dsp.window.close())")],
             left: ["Left half", () => Desk.tell('glos_press("left")')], right: ["Right half", () => Desk.tell('glos_press("right")')],

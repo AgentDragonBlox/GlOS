@@ -7,6 +7,7 @@ ShellRoot {
     settings.watchFiles: false
     Wallpaper {}
     Keeper { id: keeper }
+    Roam {}
     Reminders {}
     Sticks { onPlugged: keeper.plugged() }
     // Keeps tiled and maximised windows clear of the bars.

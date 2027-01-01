@@ -1,0 +1,30 @@
+[Unit]
+Description=Fetches the lists of known viruses
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=clamav
+CacheDirectory=glos-virus
+CacheDirectoryMode=0755
+ExecStart=/usr/bin/freshclam --config-file=/usr/lib/glos/glos-virus.conf --stdout --quiet
+# A number in this file tells computers apart. Without it every visit is a new one.
+ExecStartPost=/usr/bin/rm -f /var/cache/glos-virus/freshclam.dat
+Restart=on-failure
+RestartSec=20min
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service

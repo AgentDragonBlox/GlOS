@@ -1,0 +1,36 @@
+#!/bin/bash
+# Puts shortcuts on the desktop: glos-shortcut FILE... Says the name of each. The files themselves stay where they are.
+desk=$HOME/Desktop
+free() { # NAME END: a name that is not taken yet
+	local n=1 name=$1
+	while [[ -e $desk/$name$2 || -L $desk/$name$2 ]]; do name="$1 $((++n))"; done
+	echo "$name$2"
+}
+mkdir -p "$desk"
+for file; do
+	file=$(realpath -es -- "$file") && [[ ${file%/*} != "$desk" ]] || continue
+	base=${file##*/} to=
+	case ${base,,} in
+	*.desktop)
+		to=$base; [[ -e $desk/$to ]] && { echo "$to"; continue; }
+		cp -- "$file" "$desk/$to" || continue
+		# One of an app that is installed can be trusted. Any other keeps what it had, and is asked about when it is opened.
+		case $file in /usr/share/applications/* | /var/lib/flatpak/* | "$HOME/.local/share/applications/"* | "$HOME/.local/share/flatpak/"*) chmod 755 "$desk/$to" ;; esac ;;
+	*.exe | *.msi)
+		if [[ $file != *[[:cntrl:]]* ]]; then # with the name and the picture that the program has
+			said=$(sed 's/[\\"$`]/\\\\&/g; s/%/%%/g' <<<"$file")
+			to=$(free "${base%.*}" .desktop) icons=${XDG_DATA_HOME:-$HOME/.local/share}/icons/glos-shortcuts
+			png=$icons/$(sha256sum <<<"$file" | cut -c1-20).png
+			mkdir -p "$icons"; glos-windows --icon "$file" "$png" 2>/dev/null && [[ -s $png ]] || { rm -f "$png"; png=glos-windows-app; }
+			printf '[Desktop Entry]\nType=Application\nName=%s\nIcon=%s\nExec=glos-windows "%s"\n' "${base%.*}" "$png" "$said" >"$desk/$to" && chmod 755 "$desk/$to"
+		fi ;;
+	esac
+	if [[ -z $to ]]; then
+		for old in "$desk"/*; do [[ -L $old && $(readlink -- "$old") == "$file" ]] && to=${old##*/}; done # it is there already
+		if [[ -z $to ]]; then
+			if [[ $base == ?*.* && ! -d $file ]]; then to=$(free "${base%.*}" ".${base##*.}"); else to=$(free "$base" ""); fi
+			ln -s -- "$file" "$desk/$to" || continue
+		fi
+	fi
+	echo "$to"
+done

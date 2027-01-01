@@ -1,6 +1,6 @@
 # Windows apps that people often try. The first word starts the app's name: small letters, digits and "-".
 # "own": GlOS has it already (its desktop file). "store": there is one made for Linux in the App store (its Flathub name).
-# "never": what stands in the way.
+# "never": what stands in the way. "web": its page, for one that only runs there. Both are also found by the name of the file.
 firefox	own	firefox
 steam	own	steam
 google-chrome	store	com.google.Chrome
@@ -33,8 +33,12 @@ riot	never	Its protection against cheating only runs on Windows.
 valorant	never	Its protection against cheating only runs on Windows.
 faceit	never	Its protection against cheating only runs on Windows.
 vanguard	never	It works inside Windows itself.
-microsoft-365	never	Its installer only runs on Windows. office.com works in Firefox.
-microsoft-office	never	Its installer only runs on Windows. office.com works in Firefox.
+microsoft-365	web	https://www.office.com
+microsoft-office	web	https://www.office.com
+officesetup	web	https://www.office.com
+office-16-click-to-run	web	https://www.office.com
+office-click-to-run	web	https://www.office.com
+microsoft-click-to-run	web	https://www.office.com
 adobe-creative-cloud	never	Its installer only runs on Windows.
 creative-cloud	never	Its installer only runs on Windows.
 nvidia-package-launcher	never	It is a driver for Windows. GlOS has its own.

@@ -11,7 +11,7 @@ Scope {
     id: tips
 
     // What is wanted, and what is shown: it comes after a short wait, and goes when the pointer has left.
-    readonly property var wanted: Desk.open === "" ? Desk.tip : null
+    readonly property var wanted: Desk.open === "" && Desk.view === "" ? Desk.tip : null
     property var shown: null
     readonly property var windows: (shown?.windows ?? []).filter(w => Windows.all.includes(w)).slice(0, 5)
     readonly property bool peeking: windows.length > 0 && (Settings.all.peek ?? true)
@@ -23,7 +23,7 @@ Scope {
     }
     Timer { id: wait; interval: 300; onTriggered: tips.shown = tips.wanted }
     Timer { id: leave; interval: 220; onTriggered: if (!over.hovered) tips.shown = null }
-    Connections { target: Desk; function onOpenChanged() { tips.shown = null } }
+    Connections { target: Desk; function onOpenChanged() { tips.shown = null } function onViewChanged() { tips.shown = null } }
 
     PanelWindow {
         id: label

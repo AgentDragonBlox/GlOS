@@ -15,13 +15,13 @@ MenuWindow {
     anchors { right: true; bottom: true }
     margins.bottom: 51 + Desk.rise
     mask: overBar
-    implicitWidth: 387; implicitHeight: 429
+    implicitWidth: 411; implicitHeight: 397
     firstFocus: keys
     onVisibleChanged: { page = ""; if (visible) Machine.readLamp() }
 
     Item {
         x: 39; y: 38
-        width: 324; height: 352
+        width: 348; height: 320
 
         Sheet { anchors.fill: parent }
         Item {
@@ -34,13 +34,14 @@ MenuWindow {
             anchors.fill: parent
             visible: menu.page === ""
 
-            Grid {
+            Row {
                 x: 15; y: 15
-                columns: 2; spacing: 8
+                spacing: 8
                 Tile {
-                    width: 143
+                    width: 155
                     name: Machine.wifi ? "Wi-Fi" : "Internet"
-                    path: Machine.wifi ? Icons.wifi : Icons.cable
+                    kind: Machine.wifi && !Machine.cable ? "net" : "cable"
+                    level: Machine.wifi && Machine.wifiOn && Machine.network ? Machine.bars(Machine.network) : 4
                     on: Machine.wifi ? Machine.wifiOn : Machine.online
                     now: Machine.network ? Machine.network.name : Machine.wifi && !Machine.wifiOn ? "Off" : Machine.cable ? "By cable" : "Not connected"
                     more: Machine.wifi !== null
@@ -48,60 +49,27 @@ MenuWindow {
                     onOpened: menu.page = "wifi"
                 }
                 Tile {
-                    width: 143
-                    name: "Bluetooth"; path: Icons.blue
+                    width: 155
+                    name: "Bluetooth"; kind: "blue"
                     on: Machine.bluetoothOn
                     now: !Machine.radio ? "Not in this PC" : !on ? "Off" : Machine.gadget ? Machine.gadget.name : "On"
                     more: Machine.radio !== null
                     onFlipped: Machine.flipBluetooth()
                     onOpened: menu.page = "bluetooth"
                 }
-                Tile {
-                    width: 143
-                    name: "Do not disturb"; path: Icons.moon
-                    on: Notices.quiet
-                    now: on ? "On" : "Off"
-                    onFlipped: Settings.set("quiet", !on)
-                }
-                Tile {
-                    width: 143
-                    name: "Night light"; path: Icons.sun
-                    on: Machine.warm
-                    now: on ? "On" : "Off"
-                    onFlipped: Settings.set("nightLight", !on)
-                }
-                Tile {
-                    width: 143
-                    name: "Tile windows"; path: Icons.grid
-                    on: Machine.tiled
-                    now: on ? "On" : "Off"
-                    onFlipped: Machine.tileWindows(!on)
-                }
-                Tile {
-                    width: 143
-                    name: Machine.hasBattery ? "Battery" : "Power"; path: Machine.hasBattery ? Icons.bat : Icons.plug
-                    on: Machine.hasBattery || Machine.saving
-                    now: (Machine.hasBattery ? Machine.charge + "%" : Machine.saving ? "Saving" : "Full speed") + (Machine.hasBattery && Machine.saving ? ", saving" : Machine.hasBattery && Machine.charging && !Machine.held ? ", charging" : "")
-                    onFlipped: Machine.flipSaving()
-                }
             }
-
-            Rectangle {
-                x: 24; y: 188
-                width: 276; height: 1
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
-                    GradientStop { position: 0.18; color: Qt.rgba(1, 1, 1, 0.28) }
-                    GradientStop { position: 0.82; color: Qt.rgba(1, 1, 1, 0.28) }
-                    GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) }
-                }
+            Row {
+                x: 15; y: 85
+                spacing: 7.3
+                Bubble { title: "Do not disturb"; kind: "moon"; on: Notices.quiet; onUsed: Settings.set("quiet", !on) }
+                Bubble { title: "Night light"; kind: "warm"; on: Machine.warm; onUsed: Settings.set("nightLight", !on) }
+                Bubble { title: "Tile windows"; kind: "grid"; on: Machine.tiled; onUsed: Machine.tileWindows(!on) }
+                Bubble { title: "Save power"; kind: "leaf"; on: Machine.saving; onUsed: Machine.flipSaving() }
             }
-
             Column {
-                x: 20; y: 201
-                width: 284
-                spacing: 15
+                x: 20; y: 179
+                width: 308
+                spacing: 14
                 Level {
                     width: parent.width
                     name: "Volume"
@@ -139,8 +107,7 @@ MenuWindow {
             property string asking: "" // the network whose password is being typed
             property string wrong: ""
             onVisibleChanged: { asking = ""; wrong = "" }
-            // Looking around costs battery, so only while the list is open.
-            Binding { target: Machine.wifi; property: "scannerEnabled"; value: wifi.visible; when: Machine.wifi !== null }
+            Binding { target: Machine; property: "lists"; value: wifi.visible }
             model: ScriptModel {
                 objectProp: "name"
                 values: !wifi.visible || !wifi.on ? [] : Machine.wifi.networks.values.filter(n => n.name).sort((a, b) => b.connected - a.connected || b.known - a.known || Machine.bars(b) - Machine.bars(a) || a.name.localeCompare(b.name))
@@ -165,7 +132,7 @@ MenuWindow {
                     onUsed: {
                         wifi.wrong = "";
                         if (row.modelData.connected) row.modelData.disconnect();
-                        else if (row.modelData.known || Machine.isOpen(row.modelData)) row.modelData.connect();
+                        else if (row.modelData.known || Machine.isOpen(row.modelData)) Machine.join(row.modelData);
                         else wifi.asking = row.asked ? "" : row.modelData.name;
                     }
                 }
@@ -216,7 +183,7 @@ MenuWindow {
                         x: parent.width - 80; width: 80; height: 36
                         name: "Connect"
                         enabled: password.text.length >= 8
-                        onUsed: if (enabled) { const p = password.text; wifi.asking = ""; wifi.wrong = ""; row.modelData.connectWithPsk(p); }
+                        onUsed: if (enabled) { const p = password.text; wifi.asking = ""; wifi.wrong = ""; Machine.join(row.modelData, p); }
                     }
                 }
             }

@@ -75,7 +75,9 @@ Window {
         fragmentShader: "qrc:/glos/window.frag.qsb"
 
         HoverHandler { onPointChanged: if (hovered && (Settings.all.shine ?? true)) glass.pointer = Qt.vector2d(point.position.x, point.position.y) }
-        DragHandler { target: null; onActiveChanged: if (active) win.startSystemMove() }
+        DragHandler { target: null; acceptedDevices: PointerDevice.AllDevices & ~PointerDevice.TouchScreen; onActiveChanged: if (active) win.startSystemMove() }
+        // A finger moves it by its top only. Everywhere else it is scrolling, even where there is nothing more to scroll.
+        Item { width: parent.width; height: 50; DragHandler { target: null; acceptedDevices: PointerDevice.TouchScreen; onActiveChanged: if (active) win.startSystemMove() } }
         TapHandler { onDoubleTapped: point => { if (point.position.y < 50) win.windowButton("Maximise") } }
     }
 

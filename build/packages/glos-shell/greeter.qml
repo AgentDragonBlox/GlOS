@@ -35,7 +35,15 @@ ShellRoot {
     Timer {
         id: feel
         interval: 900
-        onTriggered: if (root.people[root.who]?.finger && !root.feeling && !root.asked && !root.ending && root.missed < 5) { root.turn = String(Date.now()); root.feeling = true; Greetd.createSession(root.people[root.who].login); }
+        onTriggered: if (root.people[root.who]?.finger && !root.asleep && !root.feeling && !root.asked && !root.ending && root.missed < 5) { root.turn = String(Date.now()); root.feeling = true; Greetd.createSession(root.people[root.who].login); }
+    }
+    Timer { id: steady; interval: 900; running: root.feeling } // a reader that gives up at once is not one to offer
+    // A wait that the computer sleeps through never ends well, so it ends before and starts afresh after.
+    property bool asleep: false
+    Process {
+        running: true
+        command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1"]
+        stdout: SplitParser { onRead: line => { const to = /PrepareForSleep \((true|false)/.exec(line); if (to) { root.asleep = to[1] === "true"; if (root.asleep) root.stop(); else if (!root.asked) feel.restart(); } } }
     }
     property string asked: "" // who gave a password
     Timer { id: settles; interval: 100 } // greetd grumbles once more after a wait that ended
@@ -73,7 +81,7 @@ ShellRoot {
                 anchors.fill: parent
                 people: root.people
                 who: root.who
-                finger: root.feeling && !root.ends
+                finger: root.feeling && !root.ends && !steady.running
                 hint: root.hint
                 opacity: root.people.length && !root.ending ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 260 } }

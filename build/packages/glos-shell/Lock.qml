@@ -37,7 +37,7 @@ Scope {
                 anchors.fill: parent
                 people: [{ login: Quickshell.env("USER"), name: Machine.person, face: Settings.all.face ? Machine.face : "", wall: Settings.all.wallpaper ? Settings.file(Settings.all.wallpaper) : "", glass: Look.glass, night: Look.night, keys: Settings.all.keyboard, open: lock.open, length: Quick.length }]
                 music: true
-                finger: hand.active
+                finger: hand.active && !steady.running
                 hint: lock.hint
                 opacity: 0
                 Component.onCompleted: opacity = 1
@@ -49,7 +49,10 @@ Scope {
         }
     }
     // A finger is asked for beside the password. After five that did not fit, only the password opens it.
-    Timer { id: feel; interval: 400; onTriggered: if (held.locked && !hand.active && lock.missed < 5 && Fingers.list.length > 0) hand.start() }
+    Timer { id: feel; interval: 400; onTriggered: if (held.locked && !Desk.asleep && !hand.active && lock.missed < 5 && Fingers.list.length > 0) hand.start() }
+    // A wait that the computer sleeps through never ends well, so it ends before and starts afresh after.
+    Connections { target: Desk; function onAsleepChanged() { if (!held.locked) return; if (Desk.asleep) { feel.stop(); hand.abort(); } else { feel.interval = 400; feel.restart(); } } }
+    Timer { id: steady; interval: 900; running: hand.active } // a reader that gives up at once is not one to offer
     Connections { target: Fingers; function onListChanged() { if (held.locked) feel.restart() } }
     PamContext {
         id: hand

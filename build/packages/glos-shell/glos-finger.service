@@ -1,0 +1,17 @@
+# The fingerprint reader goes to sleep with nobody waiting for it, and is looked after when the computer wakes.
+[Unit]
+Description=Fingerprint reader and sleep
+ConditionDirectoryNotEmpty=/var/lib/fprint
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/systemctl stop fprintd.service
+ExecStop=-/usr/lib/glos/glos-finger wake
+TimeoutStartSec=5
+TimeoutStopSec=45
+
+[Install]
+WantedBy=sleep.target

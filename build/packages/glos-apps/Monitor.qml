@@ -49,30 +49,44 @@ AppWindow {
     function cell(row: var, k: string): string { return k === "card" ? short(row.card ?? "") : k === "mem" ? memory(row.mem) : k === "disk" || k === "net" ? speed(row[k]) : now.gpu < 0 && k === "gpu" ? "" : Math.round(row[k]) + "%" }
     function picture(row: var): string { return row.id === "glos" ? "file:///usr/share/glos/shell/icons/pic-mark.png" : "image://app/" + (row.icon || "none") }
 
-    // ---- The apps, the busiest first. The order holds still while the pointer is on the list.
+    // ---- The apps, the heaviest first, by the numbers that are shown. They hold still for a moment while the person moves over them or scrolls.
     property var rows: ({})
-    property var order: []
     property string pick
-    property int round: 0
     property real peak: 1
     readonly property var columns: [...(thin ? [] : ["cpu", "mem"]), ...(cards.length ? ["card"] : []), ...(!thin && (part === "cpu" || part === "mem") ? [] : [part])]
-    function arrange(sort: bool): void {
-        const all = Load.rows, find = search.text.trim().toLowerCase(), map = {};
-        for (const row of all) map[row.id] = row;
-        rows = map;
-        peak = Math.max(part === "mem" ? 1e8 : part === "cpu" || part === "gpu" ? 2 : 2e4, ...all.map(r => r[part]));
-        const fits = all.filter(r => (back || r.windows || r.id === "glos") && (!find || (r.name + " " + r.does).toLowerCase().includes(find)));
-        const step = part === "cpu" || part === "gpu" ? 1 : part === "mem" ? 1 : 1000, by = r => Math.round(r[part] / step);
-        const next = sort ? fits.sort((a, b) => by(b) - by(a) || b.mem - a.mem).map(r => r.id) : [...order.filter(id => fits.some(r => r.id === id)), ...fits.filter(r => !order.includes(r.id)).map(r => r.id)];
-        if (next.join("\n") !== order.join("\n")) order = next;
+    ListModel { id: lines }
+    property var evened: ({}) // what each app used lately, or the order would change with every breath
+    function even(row: var): var {
+        const old = evened[row.id], own = Object.assign({}, row);
+        if (old) for (const k of ["cpu", "gpu", "disk", "net"]) if (row[k] >= 0 && old[k] >= 0) own[k] = old[k] * 0.55 + row[k] * 0.45;
+        return own;
     }
-    onPartChanged: arrange(true)
+    function arrange(sort: bool, fresh = false): void {
+        const find = search.text.trim().toLowerCase(), map = {};
+        for (const row of Load.rows) map[row.id] = fresh ? even(row) : evened[row.id] ?? row;
+        evened = rows = map;
+        const all = Object.values(map);
+        peak = Math.max(part === "mem" ? 1e8 : part === "cpu" || part === "gpu" ? 2 : 2e4, ...all.map(r => r[part] || 0));
+        const fits = all.filter(r => (back || r.windows || r.id === "glos") && (!find || (r.name + " " + r.does).toLowerCase().includes(find)));
+        const mb = r => Math.round(r.mem / 1048576), by = r => part === "mem" ? mb(r) : Math.round((r[part] || 0) / (part === "cpu" || part === "gpu" ? 1 : 1000));
+        const ids = new Set(fits.map(r => r.id)), was = [];
+        for (let i = 0; i < lines.count; i++) was.push(lines.get(i).key);
+        const next = sort ? fits.sort((a, b) => by(b) - by(a) || mb(b) - mb(a) || a.name.localeCompare(b.name)).map(r => r.id) : [...was.filter(id => ids.has(id)), ...fits.filter(r => !was.includes(r.id)).map(r => r.id)];
+        // Each row is moved to its place, so that it glides there and the list stays where it was scrolled to.
+        for (let i = was.length - 1; i >= 0; i--) if (!ids.has(was[i])) { lines.remove(i); was.splice(i, 1); }
+        next.forEach((id, i) => {
+            const at = was.indexOf(id, i);
+            if (at < 0) { lines.insert(i, { key: id }); was.splice(i, 0, id); }
+            else if (at !== i) { lines.move(at, i, 1); was.splice(i, 0, was.splice(at, 1)[0]); }
+        });
+    }
+    onPartChanged: { evened = {}; arrange(true); list.positionViewAtBeginning(); }
     onBackChanged: arrange(true)
+    Timer { id: still; interval: 1800 }
     Connections {
         target: Load
         function onFresh() {
-            win.round++;
-            win.arrange(win.order.length === 0 || (win.round % 3 === 0 && !over.hovered));
+            win.arrange(!still.running && !list.moving, true);
             win.check();
         }
     }
@@ -347,18 +361,25 @@ AppWindow {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             bottomMargin: 10
-            model: win.order
-            HoverHandler { id: over }
+            model: lines
+            HoverHandler {
+                property point was
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onPointChanged: if (hovered && point.scenePosition !== was) { was = point.scenePosition; still.restart(); } // it also tells when only the rows have moved
+            }
+            move: Transition { NumberAnimation { property: "y"; duration: 260; easing.type: Easing.OutCubic } }
+            moveDisplaced: Transition { NumberAnimation { property: "y"; duration: 260; easing.type: Easing.OutCubic } }
+            displaced: Transition { NumberAnimation { property: "y"; duration: 200; easing.type: Easing.OutCubic } }
             delegate: Press {
                 id: one
-                required property string modelData
-                readonly property var row: win.rows[modelData] ?? { name: "", id: modelData, mem: 0, cpu: 0, gpu: 0, disk: 0, net: 0, windows: true }
-                readonly property bool chosen: win.pick === modelData
+                required property string key
+                readonly property var row: win.rows[key] ?? { name: "", id: key, mem: 0, cpu: 0, gpu: 0, disk: 0, net: 0, windows: true }
+                readonly property bool chosen: win.pick === key
                 width: ListView.view.width; height: win.low ? 28 : 32
                 name: row.name
                 Accessible.name: row.name + ", " + win.columns.map(k => (win.parts[k]?.[0] ?? "Card") + " " + win.cell(row, k)).join(", ")
-                onUsed: { win.closed = null; win.pick = chosen ? "" : modelData }
-                onDoubleClicked: if (row.windows) Load.show(modelData)
+                onUsed: { win.closed = null; win.pick = chosen ? "" : key }
+                onDoubleClicked: if (row.windows) Load.show(key)
                 Keys.onDeletePressed: if (chosen) win.shut(row)
                 Slab { anchors.fill: parent; radius: 10; visible: one.chosen; high: win.dim ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.72); base: win.dim ? high : Qt.rgba(1, 1, 1, 0.42); ring: Qt.vector2d(1, win.dim ? 0.24 : 0.95); drop: win.dim ? Qt.vector3d(0, 0, 0) : Qt.vector3d(1, 5, 0.2) }
                 Rectangle { anchors.fill: parent; radius: 10; visible: one.lit && !one.chosen; color: Qt.rgba(1, 1, 1, win.dim ? 0.07 : 0.34) }

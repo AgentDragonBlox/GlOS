@@ -32,9 +32,14 @@ QStringList WinApps::opening() const {
     if (a.size() < 3 || a.at(1) != u"--opening") return {};
     return {a.at(2), a.size() > 3 && QFile::exists(a.at(3)) ? QUrl::fromLocalFile(a.at(3)).toString() : QString()};
 }
+QStringList WinApps::waiting() const {
+    const QStringList a = QCoreApplication::arguments();
+    if (a.size() != 6 || a.at(1) != u"--web") return {};
+    return {a.at(2), QFile::exists(a.at(3)) ? QUrl::fromLocalFile(a.at(3)).toString() : QString(), a.at(4), a.at(5)};
+}
 QString WinApps::file() const {
     const QStringList a = QCoreApplication::arguments();
-    return a.size() > 1 && opening().isEmpty() ? QFileInfo(a.at(1)).absoluteFilePath() : QString();
+    return a.size() > 1 && opening().isEmpty() && waiting().isEmpty() ? QFileInfo(a.at(1)).absoluteFilePath() : QString();
 }
 QVariantMap WinApps::look(const QString &path) const {
     const Exe it = Exe::read(path);
@@ -54,10 +59,13 @@ QVariantMap WinApps::look(const QString &path) const {
     out[u"menu"_s] = menu;
     out[u"here"_s] = !all.isEmpty();
     if (QFile f(places() + u"/trusted"_s); f.open(QIODevice::ReadOnly)) out[u"trusted"_s] = f.readAll().contains(mark(path));
+    const QString called = Exe::idOf(QFileInfo(path).completeBaseName());
     if (QFile f(u"/usr/share/glos/windows/known"_s); f.open(QIODevice::ReadOnly))
         for (const QString &line : QString::fromUtf8(f.readAll()).split(u'\n')) {
             const QStringList w = line.split(u'\t');
-            if (w.size() == 3 && !line.startsWith(u'#') && (it.id == w[0] || it.id.startsWith(w[0] + u'-'))) { out[w[1]] = w[2]; break; }
+            if (w.size() != 3 || line.startsWith(u'#')) continue;
+            const auto is = [&](const QString &id) { return id == w[0] || id.startsWith(w[0] + u'-'); };
+            if (is(it.id) || ((w[1] == u"never" || w[1] == u"web") && is(called))) { out[w[1]] = w[2]; break; }
         }
     return out;
 }
@@ -65,7 +73,16 @@ void WinApps::trust(const QString &path) const {
     QDir().mkpath(places());
     if (QFile f(places() + u"/trusted"_s); f.open(QIODevice::Append)) f.write(mark(path) + '\n');
 }
-void WinApps::go(const QString &how, const QString &id, const QString &path, const QString &name, bool close) {
+void WinApps::go(const QString &how, const QString &id, const QString &path, const QString &name, bool close, bool plain) {
+    run({how, id, path, name, close ? u"close"_s : QString(), plain ? u"plain"_s : QString()});
+}
+void WinApps::leave(const QString &id) const { QProcess::startDetached(helper(), {u"without"_s, id}); }
+void WinApps::fetch() { run({u"web"_s}); }
+void WinApps::start(const QString &id, const QString &number, bool plain) const {
+    if (plain) QProcess::execute(helper(), {u"without"_s, id});
+    QProcess::startDetached(helper(), {u"start"_s, id, number}, QDir::homePath());
+}
+void WinApps::run(const QStringList &how) {
     // What it says goes into a file, so that it can go on without this window.
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + u"/glos-windows"_s;
     QDir().mkpath(dir);
@@ -74,7 +91,7 @@ void WinApps::go(const QString &how, const QString &id, const QString &path, con
     m_heard = 0; m_nothing = false; m_started = false;
     QProcess p;
     p.setProgram(helper());
-    p.setArguments({how, id, path, name, close ? u"close"_s : QString()});
+    p.setArguments(how);
     p.setStandardOutputFile(m_log);
     p.setStandardErrorFile(m_log + u".wrong"_s);
     p.setWorkingDirectory(QDir::homePath());
@@ -92,6 +109,8 @@ void WinApps::hear() {
             if (w[0] == u"started") { m_started = true; emit started(); }
             else if (w[0] == u"busy") emit busy();
             else if (w[0] == u"shown") emit shown();
+            else if (w[0] == u"web" && w.size() == 2) emit fetched(w[1].toInt());
+            else if (w[0] == u"web" || w[0] == u"weblater") emit wants(w[0] == u"weblater");
             else if (w[0] == u"nothing") m_nothing = true;
             else if (w[0] == u"new" && w.size() == 3) emit came(w[1], w[2]);
             else if (w[0] == u"end" && w.size() == 3) emit ended(w[1].toInt(), w[2].toInt());

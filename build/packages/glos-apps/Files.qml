@@ -225,7 +225,7 @@ AppWindow {
         if (!on) return [{ name: "New folder", key: "Ctrl+Shift+N", off: !writable, go: () => makeFolder() }, { name: "Paste", key: "Ctrl+V", off: !writable || !Mover.held().paths?.length, go: () => paste() },
             { name: "Undo " + Mover.undoName, key: "Ctrl+Z", off: !Mover.undoName, go: () => Mover.undo() }, ...orders, { name: "Open Terminal here", line: true, go: () => Computer.start(["glos-terminal", win.at]) }];
         const apps = one && !dir ? Computer.appsFor(one).filter(a => !a.usual).slice(0, 3) : [];
-        return [{ name: "Open", go: () => openPicked() }, { name: "Open in a new tab", off: !dir, go: () => newTab(one) }, ...apps.map(a => ({ name: "Open with " + a.name, go: () => Computer.openWith(one, a.id, false) })), { name: "Quick Look", key: "Space", off: many || dir, go: () => look.show(one) },
+        return [{ name: "Open", go: () => openPicked() }, { name: "Open in a new tab", off: !dir, go: () => newTab(one) }, ...apps.map(a => ({ name: "Open with " + a.name, go: () => Computer.openWith(one, a.id, false) })), { name: "Quick Look", key: "Space", off: many || dir, go: () => look.show(one) }, { name: "Check for viruses", go: () => Computer.start(["/usr/lib/glos/glos-virus", "show", ...chosen]) }, { name: "Add to desktop", off: at === home + "/Desktop", go: () => Computer.start(["/usr/lib/glos/glos-shortcut", ...chosen]) },
             { name: "Cut", key: "Ctrl+X", line: true, go: () => hold(true) }, { name: "Copy", key: "Ctrl+C", go: () => hold(false) }, { name: "Paste into it", off: !dir || !Mover.held().paths?.length, go: () => { const h = Mover.held(); bring(h.paths, one, !h.cut, () => { if (h.cut) Mover.letGo(); }); } },
             ...phonesNear.map(p => ({ name: "Send to " + p.name, off: chosen.some(f => folder.isFolder(f)), go: () => { Computer.start(["/usr/lib/glos/glos-phone", "send", p.id, ...chosen]); win.say("On its way to " + p.name + "."); } })), ...(one && backs && one.startsWith(home + "/") ? [{ name: "Earlier versions", go: () => earlier(one) }] : []),
             { name: "Rename", key: "F2", line: true, off: many, go: () => naming = one }, ...(one && packed(one) ? [{ name: "Unpack here", go: () => unpack(one, []) }] : []), { name: "Pack into one file", go: () => Mover.pack(chosen) }, { name: "Print", key: "Ctrl+P", off: !printable, go: () => Computer.start(["glos-print", ...chosen]) }, { name: "Use as wallpaper", off: !sel?.photo, go: () => Settings.set("wallpaper", one) },
@@ -450,7 +450,7 @@ AppWindow {
                 spacing: 8
                 GlassButton { visible: win.trash; name: "Delete"; onUsed: win.throwAway(win.chosen) }
                 GlassButton { visible: win.trash; blue: true; width: 88; name: "Put back"; onUsed: Mover.putBack(win.chosen) }
-                GlassButton { visible: !win.trash && !win.slim && !win.sel?.many && !win.sel?.folder; name: "Quick Look"; onUsed: look.show(win.chosen[0]) }
+                GlassButton { visible: !win.trash && !win.slim && !win.sel?.many && !win.sel?.folder; width: 96; name: look.visible ? "Close" : "Quick Look"; onUsed: look.visible ? look.shut() : look.show(win.chosen[0]) }
                 GlassButton { visible: !win.trash && !win.sel?.many; blue: true; width: 78; name: "Open"; onUsed: win.openPicked() }
             }
             Column {

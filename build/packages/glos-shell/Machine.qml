@@ -53,6 +53,14 @@ Singleton {
     readonly property bool online: network !== null || cable !== null
     readonly property int signal: bars(network)
     function bars(network: var): int { return !network ? 0 : network.signalStrength > 0.7 ? 4 : network.signalStrength > 0.5 ? 3 : network.signalStrength > 0.3 ? 2 : 1 }
+    // Looking around costs battery: only while someone looks at the list.
+    property bool lists: false
+    property bool listsToo: false
+    Binding { target: machine.wifi; property: "scannerEnabled"; value: machine.lists || machine.listsToo; when: machine.wifi !== null }
+    function join(net: var, password = ""): void {
+        if (Settings.all.wifiKept !== net.name) Settings.set("wifiKept", net.name); // one that the person takes although it is weak is not left for a stronger one: see Roam
+        if (password) net.connectWithPsk(password); else net.connect();
+    }
     function isOpen(network: var): bool { return network.security === WifiSecurityType.Open || network.security === WifiSecurityType.Owe }
     readonly property bool wires: Networking.connectivity === NetworkConnectivity.Full || !Networking.canCheckConnectivity // the internet answers
     readonly property bool flight: !wifiOn && !bluetoothOn
@@ -73,12 +81,36 @@ Singleton {
     readonly property bool charging: held || battery?.state === UPowerDeviceState.Charging || battery?.state === UPowerDeviceState.FullyCharged
     readonly property bool plugged: charging || !UPower.onBattery // also when the charger is too weak to fill it
     readonly property bool saving: PowerProfiles.profile === PowerProfile.PowerSaver
+    readonly property bool filling: battery?.state === UPowerDeviceState.Charging
+    readonly property int watts: filling ? Math.round(Math.abs(battery.changeRate)) : 0 // what goes into the battery. 0 where the computer does not tell
+    property int limit: 0 // what the battery stops at, or 0 when it cannot be told to
+    function askLimit(): void { stops.running = true }
+    Process { id: stops; command: ["/usr/lib/glos/glos-charge"]; stdout: StdioCollector { onStreamFinished: machine.limit = Number(text) || 0 } }
+    onHasBatteryChanged: if (hasBattery) askLimit()
+    Component.onCompleted: if (hasBattery) askLimit()
+    // How fast it empties or fills, evened out: one busy second would make hours come and go.
+    property real pace: 0
+    onFillingChanged: { pace = 0; if (filling) askLimit(); }
+    Connections {
+        target: machine.battery
+        function onEnergyChanged() { machine.feel() }
+        function onChangeRateChanged() { machine.feel() }
+    }
+    function feel(): void {
+        const now = Math.abs(battery?.changeRate ?? 0);
+        if (now > 0.2) pace = pace ? pace * 0.8 + now * 0.2 : now;
+    }
     readonly property string left: {
         if (held) return "Charging paused";
-        const s = charging ? battery.timeToFull : battery?.timeToEmpty ?? 0;
-        if (!s) return "";
-        const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60);
-        return (h ? h + " h " : "") + m + " min " + (charging ? "to full" : "left");
+        if (battery?.state === UPowerDeviceState.FullyCharged) return "Full";
+        const stop = filling && limit > 0 && limit < 100 && charge < limit ? limit : 100;
+        const rate = pace || Math.abs(battery?.changeRate ?? 0);
+        const known = rate > 0.2 && battery.energy > 0 && battery.energyCapacity > 0;
+        const s = known ? (filling ? battery.energyCapacity * stop / 100 - battery.energy : battery.energy) / rate * 3600 : filling ? battery.timeToFull * (stop - charge) / Math.max(1, 100 - charge) : battery?.timeToEmpty ?? 0;
+        if (s <= 0 || s > 48 * 3600 || (!filling && charging)) return "";
+        const all = Math.max(1, s < 3600 ? Math.round(s / 60) : Math.round(s / 300) * 5), h = Math.floor(all / 60), m = all % 60;
+        const clock = [...(h ? [h + " h"] : []), ...(m ? [m + " min"] : [])].join(" ");
+        return !filling ? clock + " left" : (stop < 100 ? stop + "% in " : "Full in ") + clock;
     }
     function flipSaving(): void { PowerProfiles.profile = saving ? PowerProfile.Balanced : PowerProfile.PowerSaver }
     // ---- Screen. A laptop has a real backlight; other screens are dimmed in the picture itself.

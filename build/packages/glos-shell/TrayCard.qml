@@ -113,7 +113,7 @@ MenuWindow {
             Tile {
                 width: parent.width
                 name: Machine.wifi ? "Wi-Fi" : "Internet"
-                path: Machine.wifi && !Machine.cable ? Icons.wifi : Icons.cable
+                kind: Machine.wifi && !Machine.cable ? "net" : "cable"; level: Machine.network ? Machine.bars(Machine.network) : 4
                 on: Machine.wifi ? Machine.wifiOn : Machine.online
                 now: Machine.network ? Machine.network.name : Machine.cable ? "By cable" : Machine.wifi && !Machine.wifiOn ? "Off" : "Not connected"
                 onFlipped: if (Machine.wifi) Machine.flipWifi()
@@ -182,7 +182,7 @@ MenuWindow {
             PwObjectTracker { objects: mix.playing }
             Tile {
                 width: parent.width
-                name: "Sound"; path: Icons.speaker + (Machine.silent ? Icons.mute : Icons.loud)
+                name: "Sound"; kind: "sound"; level: Machine.silent ? 0 : Machine.volume
                 on: Machine.speaker !== null && !Machine.muted
                 now: !Machine.speaker ? "No speakers" : Machine.muted ? "Off" : Machine.plain(Machine.speaker)
                 onFlipped: Machine.mute()
@@ -208,11 +208,13 @@ MenuWindow {
         id: power
         Column {
             topPadding: 14; spacing: 12
+            Component.onCompleted: if (Machine.hasBattery) Machine.askLimit()
             Item {
                 visible: Machine.hasBattery
                 width: parent.width; height: 36
-                Words { height: 36; size: 27; weight: Font.DemiBold; text: Machine.charge + "%" }
-                Words { anchors.right: parent.right; height: 36; size: 13; weight: Font.Normal; text: Machine.left || (Machine.charging ? "Plugged in" : "") }
+                Words { id: most; height: 36; size: 27; weight: Font.DemiBold; text: Machine.charge + "%" }
+                Words { visible: Machine.watts > 0; x: most.width + 10; y: 5; height: 32; size: 13; weight: Font.Normal; text: Machine.watts + " W" } // what goes in
+                Words { anchors.right: parent.right; y: 5; height: 32; size: 13; weight: Font.Normal; text: Machine.left || (Machine.plugged ? "Plugged in" : "") }
             }
             Slab {
                 visible: Machine.hasBattery

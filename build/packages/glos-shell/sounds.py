@@ -203,6 +203,25 @@ def hush():
     return end(hall(x, 1.3, 0.25), 0.6)
 
 
+def key(high, soft, side):
+    """One round, low drop of warm water, for a key of the keyboard on the screen: short, and soft where it starts"""
+    t = np.arange(int(0.3 * RATE)) / RATE
+    tone = hz("D4") * high * (1 + 0.35 * (1 - np.exp(-t / 0.045)))
+    x = room(0.3)
+    put(x, np.sin(2 * np.pi * np.cumsum(tone) / RATE) * np.exp(-t / 0.030) * rise(t, 0.007), 0.001, 0.5 * soft, side)
+    return end(hall(smooth(x, 2200), 0.3, 0.08), 0.12)
+
+
+def keys(loud):
+    """Five for letters, that differ a little, or fast typing sounds like a machine. All are as loud together as in fast typing."""
+    how = {"a": (1.0, 1.0, -0.15), "b": (1.035, 0.92, 0.1), "c": (0.965, 0.97, 0.2), "d": (1.06, 0.88, -0.05), "e": (0.94, 0.94, 0), "space": (0.74, 1.05, 0), "delete": (0.84, 0.9, 0.25), "enter": (1.19, 1.05, 0.2)}
+    all_ = {name: key(*h) for name, h in how.items()}
+    n = int(0.16 * RATE)
+    by = 10 ** ((loud - weigh(np.concatenate([x[:n] for x in all_.values()]))) / 20)
+    for name, x in all_.items():
+        write("key-" + name, (np.clip(x * by + (rng.random(x.shape) - rng.random(x.shape)) / 32768, -1, 1) * 32767).astype("<i2"))
+
+
 def ready(x, wanted):
     """As loud as wanted, and in the numbers of a file"""
     x = x * 10 ** ((wanted - weigh(x)) / 20)
@@ -231,3 +250,5 @@ if __name__ == "__main__":
         both = ready(both, loud)
         write(one, both[:a])
         write(two, both[-b:])
+    rng = np.random.default_rng(7)
+    keys(-27)

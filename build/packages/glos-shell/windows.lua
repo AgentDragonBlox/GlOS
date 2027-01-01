@@ -275,13 +275,58 @@ local function tileAt(w, x, y) -- the tile under the pointer, and whose it is
     end
 end
 
+---- Windows side by side share the line between them: whoever is pulled there, both change.
+local pair
+local function share(w, x)
+    local m, spot = w.monitor, about(w).spot
+    local wide, tall = room(m)
+    if tiled or not spot or spot == "full" or tall > wide then return end
+    local west = quarters[spot]:find("l", 1, true) ~= nil
+    local now = box(w)
+    if math.abs(x - m.x - (west and now.x + now.w or now.x)) > 30 then return end
+    local all, across = { [w.address] = west }, false
+    local least = { [true] = 200, [false] = 200 }
+    local function needs(o, side) least[side] = math.max(least[side], glass.least and glass.least(o.address) or 0) end
+    needs(w, west)
+    for _, o in ipairs(hl.get_windows()) do
+        local s = about(o).spot
+        if o.address ~= w.address and shown(o) and o.monitor and o.monitor.name == m.name and s and s ~= "full" then
+            local there, b = quarters[s]:find("l", 1, true) ~= nil, box(o)
+            -- Only those that still lie at the line.
+            if math.abs((there and b.x + b.w + GAP / 2 or b.x - GAP / 2) - (west and now.x + now.w + GAP / 2 or now.x - GAP / 2)) < 4 then
+                all[o.address] = there
+                needs(o, there)
+                across = across or there ~= west
+            end
+        end
+    end
+    if across then pair = { all = all, west = west, own = w.address, from = EDGE + least[true] + GAP / 2, to = wide - EDGE - least[false] - GAP / 2 } end
+end
+local function draw(w, last)
+    local now = box(w)
+    local line = pair.west and now.x + now.w + GAP / 2 or now.x - GAP / 2
+    line = math.max(pair.from, math.min(pair.to, line))
+    if line == pair.line and not last then return end
+    pair.line = line
+    for address, west in pairs(pair.all) do
+        local o = (last or address ~= pair.own) and find(address)
+        if o then
+            local b = box(o)
+            if west then b.w = line - GAP / 2 - b.x else b.w = b.x + b.w - line - GAP / 2; b.x = line + GAP / 2 end
+            if address == pair.own then local r = spots(o.monitor)[about(o).spot]; b.y, b.h = r.y, r.h end
+            place(o, b)
+        end
+    end
+end
+
 hl.on("glos.grab", function(w, move, x, y)
     if not w then return end
     local it = about(w)
     it.lost = nil -- it stays where the person puts it now
     tell("pick", "none")
+    pair = nil
     if not move then
-        if it.spot and it.spot ~= "full" then it.spot = nil end
+        share(w, x)
         return
     end
     held, zone = w.address, nil
@@ -296,6 +341,8 @@ hl.on("glos.grab", function(w, move, x, y)
     end
 end)
 hl.on("glos.drag", function(w, x, y)
+    if w and pair then return draw(w) end
+    if w and w.address ~= held and about(w).spot and about(w).spot ~= "full" then about(w).spot = nil end -- pulled to another size: on its own again
     if not w or w.address ~= held then return end
     local m = hl.get_monitor_at(x, y) or w.monitor
     local to, r
@@ -314,6 +361,11 @@ hl.on("glos.drop", function(w, x, y)
     glass.land()
     local to = zone
     held, zone = nil, nil
+    if pair then
+        if w then draw(w, true) end
+        pair = nil
+        return
+    end
     if not w then return end
     -- Hyprland gives it to the screen its middle is on. A landing place counts for the one the pointer is on.
     local m = hl.get_monitor_at(x, y)
@@ -447,6 +499,7 @@ hl.on("glos.ask", function(w, what)
     if not w then return end
     if what == "close" then hl.dispatch(hl.dsp.window.close({ window = key(w) }))
     elseif what == "minimise" then glos_away(w.address)
+    elseif what == "smaller" then if about(w).spot == "full" then free(w) else glos_away(w.address) end -- fingers that came together
     elseif what == "back" then glos_back(w.address)
     elseif what == "toggle" then toggle(w)
     elseif what == "maximise" then if about(w).spot ~= "full" then snap(w, "full") end
@@ -472,6 +525,13 @@ hl.on("window.open", function(w)
     order[#order + 1] = w.address
     tell("pick", "none")
     if not select(2, glass.about(w.address)) or not tiled then fit(w) end
+    -- Windows apps often make their window first and then put it somewhere else, even half off the screen.
+    if w.xwayland then
+        for _, ms in ipairs({ 300, 1000, 3000, 8000 }) do soon(function()
+            local now = find(w.address)
+            if now and shown(now) and not about(now).spot and not about(now).tile and not about(now).away and not view and held ~= now.address and not pair then fit(now) end
+        end, ms) end
+    end
     if tiled then about(w).own, about(w).ownOn = box(w), w.monitor and w.monitor.name; arrange() end
     soon(look)
 end)
@@ -656,7 +716,39 @@ local function at(v, a, b)
     local w = v[3] + a * v[6] + b * v[9]
     return math.floor((v[1] + a * v[4] + b * v[7]) / w + 0.5), math.floor((v[2] + a * v[5] + b * v[8]) / w + 0.5)
 end
-local function lay(ms)
+-- Flip 3D: what lies on what. One that is still on its way out of the front stays on top of the others until it is gone.
+local OUT = 0.42 -- of the time of a hop (CPose::HALF)
+local function restack()
+    local stack, n = {}, #view.list
+    for i = n - 1, 0, -1 do
+        local address = view.list[(view.lit - 1 + i) % n + 1]
+        if not view.hops[address] then stack[#stack + 1] = address end
+    end
+    for i = n - 1, 0, -1 do
+        local address = view.list[(view.lit - 1 + i) % n + 1]
+        local by = view.hops[address]
+        if by and by < 0 then table.insert(stack, 1, address) elseif by then stack[#stack + 1] = address end
+    end
+    glass.stack(stack)
+end
+-- The desktop behind goes out of focus slowly, and comes back as slowly.
+hl.curve("glosMist", { type = "bezier", points = { { 0.35, 0 }, { 0.3, 1 } } })
+local mists = 0
+local function mist(on)
+    if on then glass.mist(1, 300) else glass.mist(0, 420) end
+    mists = mists + 1
+    local mine = mists
+    for _, leaf in ipairs({ "layersIn", "layersOut", "fadeLayersIn", "fadeLayersOut" }) do
+        hl.animation({ leaf = leaf, enabled = true, speed = 3.6, bezier = "glosMist", style = leaf:sub(1, 6) == "layers" and "fade" or nil })
+    end
+    soon(function()
+        if mine ~= mists then return end
+        for leaf, speed in pairs({ layersIn = 1.4, layersOut = 1, fadeLayersIn = 1.4, fadeLayersOut = 1 }) do -- as in desktop.lua
+            hl.animation({ leaf = leaf, enabled = true, speed = speed, bezier = "glosFade", style = leaf:sub(1, 6) == "layers" and "fade" or nil })
+        end
+    end, 900)
+end
+local function lay(ms, hops, by) -- hops: the ones that go round the end of the stack
     local list, sizes, m = {}, {}, nil
     for _, address in ipairs(view.list) do
         local w = find(address)
@@ -667,16 +759,20 @@ local function lay(ms)
     if n == 0 then return tell("view", "ready") end
     local planes = {}
     local wide, tall = room(m)
+    local near, far = {}, {}
     if view.way == "flip" then
-        local stack = {}
         for i = 0, n - 1 do
             local w = list[(view.lit - 1 + i) % n + 1]
             local size = sizes[w.address]
             local e = math.min(1, math.min(690, wide * 0.72) / size.w, 450 / size.h)
-            planes[w.address] = turned(m, wide / 2 - 116 - 118 * i, tall / 2 - 13 - 46 * i - size.h * e / 2, -190 * i, size.w * e, size.h * e)
-            table.insert(stack, 1, w.address)
+            local function slot(k) return turned(m, wide / 2 - 116 - 118 * k, tall / 2 - 13 - 46 * k - size.h * e / 2, -190 * k, size.w * e, size.h * e) end
+            planes[w.address] = slot(i)
+            if hops and hops[w.address] then
+                local front, back = slot(-1), slot(n - 0.3)
+                near[w.address], far[w.address] = by < 0 and back or front, by < 0 and front or back
+            end
         end
-        glass.stack(stack)
+        restack()
     else
         local cols = n <= 3 and n or math.ceil(n / 2)
         if tall > wide then cols = n <= 3 and 1 or n <= 8 and 2 or 3 end
@@ -707,7 +803,7 @@ local function lay(ms)
     end
     for _, w in ipairs(list) do
         local v = planes[w.address]
-        glass.pose(w.address, v, ms)
+        if near[w.address] then glass.hop(w.address, near[w.address], far[w.address], v, ms) else glass.pose(w.address, v, ms) end
         local x1, y1 = at(v, 0, 0)
         local x2, y2 = at(v, 1, 0)
         local x3, y3 = at(v, 1, 1)
@@ -740,24 +836,43 @@ function glos_view(way, list, name)
     local recent, last = {}, {}
     for _, w in ipairs(all) do table.insert(gone(w) and last or recent, w.address) end
     for _, a in ipairs(last) do recent[#recent + 1] = a end
-    view = { way = way, lit = 1, awake = awake, recent = recent, bar = list }
+    view = { way = way, lit = 1, awake = awake, recent = recent, bar = list, hops = {} }
     view.list = way == "flip" and recent or list
     local space = hl.get_active_workspace(name)
     for _, w in ipairs(all) do
         if (w.fullscreen or 0) > 0 then hl.dispatch(hl.dsp.window.fullscreen({ window = key(w) })) end
+        if about(w).away then awake[w.address] = true; about(w).away = nil end -- still on its way to the taskbar: it turns round
         if gone(w) then
             awake[w.address] = true
             about(w).put = nil
             local x, y = iconOf(w)
-            glass.pose(w.address, flat(x - 20, y - 14, 40, 28), 0)
+            glass.pose(w.address, flat(x - 20, y - 14, 40, 28), 0, 0)
             hl.dispatch(hl.dsp.window.move({ workspace = tostring(space and space.id or 1), window = key(w), follow = false }))
         end
     end
     look()
-    lay(420)
+    mist(true)
+    lay(440)
 end
-function glos_view_lit(place) -- Flip 3D: this one comes to the front
-    if view and #view.list > 0 then view.lit = (place - 1) % #view.list + 1; lay(420) end
+-- Flip 3D: this one comes to the front. The ones before it go round to the far end, or it comes round itself when by is below 0.
+function glos_view_lit(place, by)
+    local mine = view
+    local n = mine and #mine.list or 0
+    if n == 0 then return end
+    local was, MS = mine.lit, 460
+    mine.lit = (place - 1) % n + 1
+    by = by or 1
+    local steps, hops = (by < 0 and was - mine.lit or mine.lit - was) % n, {}
+    for i = 0, steps - 1 do
+        local address = mine.list[((by < 0 and mine.lit or was) - 1 + i) % n + 1]
+        if mine.hops[address] == -by then mine.hops[address] = nil -- turned round halfway: back the way it came
+        elseif not mine.hops[address] then
+            mine.hops[address] = by
+            soon(function() if view == mine and mine.hops[address] == by then mine.hops[address] = nil; if mine.way == "flip" then restack() end end end, MS * OUT)
+        end
+    end
+    for address, way in pairs(mine.hops) do if way == by then hops[address] = true end end
+    lay(MS, hops, by)
 end
 function glos_view_drop(address)
     if not view then return end
@@ -767,25 +882,35 @@ function glos_view_drop(address)
     view.lit = math.min(view.lit, math.max(1, #view.list))
     lay(300)
 end
+-- address: the window that is wanted, or "front" for the one in front in Flip 3D. Without one, all is as it was before.
 function glos_view_end(address)
     if not view then return end
     local was = view
+    if address == "front" then address = was.way == "flip" and was.list[was.lit] or nil end
     view = nil
+    mist(false)
+    -- Turning the stack put some windows behind others. They go back where they were, without passing through those.
+    local round, late = {}, false
+    if was.way == "flip" then
+        for i = 1, was.lit - 1 do local a = was.list[i]; if a ~= address and not was.awake[a] then round[a] = true; late = true end end
+    end
     for _, a in ipairs(was.recent) do
         local w = find(a)
         if w and was.awake[a] and a ~= address then
             about(w).away = true
             local x, y = iconOf(w)
-            glass.pose(a, flat(x - 20, y - 14, 40, 28), 300)
+            glass.pose(a, flat(x - 20, y - 14, 40, 28), 340, 0)
+        elseif w and round[a] then
+            glass.hop(a, nil, nil, nil, 480)
         elseif w then
-            glass.pose(a, nil, 420)
+            glass.pose(a, nil, 440)
         end
     end
     -- Flip 3D changed what lies on what: put it back, the chosen one on top.
     local stack = {}
     for i = #was.recent, 1, -1 do if was.recent[i] ~= address then stack[#stack + 1] = was.recent[i] end end
     if address then stack[#stack + 1] = address end
-    glass.stack(stack)
+    if late then soon(function() if not view then glass.stack(stack) end end, 480 * OUT) else glass.stack(stack) end
     local w = find(address or was.recent[1])
     if w and not about(w).away then hl.dispatch(hl.dsp.focus({ window = key(w) })) end
     tell("view", "over")
