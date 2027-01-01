@@ -241,7 +241,7 @@ Singleton {
         close();
         if (what === "lock") { lock(); return; }
         const does = { off: ["systemctl", "poweroff"], restart: ["systemctl", "reboot"], sleep: ["systemctl", "suspend"], out: ["hyprctl", "dispatch", "hl.dsp.exit()"] };
-        Quickshell.execDetached(does[what]);
+        if (what === "sleep") Quickshell.execDetached(does.sleep); else Sounds.leave(does[what]);
     }
 
     // Hyprland's own words, for what Quickshell has no button for.

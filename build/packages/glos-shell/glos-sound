@@ -1,0 +1,13 @@
+#!/bin/bash
+# Plays one of GlOS's own sounds: glos-sound NAME [hear]. Nothing is heard when the person switched it off in Settings, except with "hear".
+name=${1:-}
+[[ $name =~ ^[a-z-]+$ && -f /usr/share/glos/sounds/$name.wav ]] || exit 1
+if [[ ${2:-} != hear ]]; then
+	case $name in plug-*) row=plug ;; battery-*) row=battery ;; *) row=$name ;; esac
+	said=$(tr -d ' \n\t' <"${XDG_CONFIG_HOME:-$HOME/.config}/glos/settings.json" 2>/dev/null)
+	[[ $said != *'"sounds":false'* ]] || exit 0
+	off='"soundsOff":\[([^]]*)\]'
+	[[ ! $said =~ $off || ${BASH_REMATCH[1]} != *"\"$row\""* ]] || exit 0
+fi
+# Without speakers it would wait for some, and come far too late.
+exec timeout 7 pw-play --media-role=event -P '{ node.name = glos-sound, application.name = GlOS, state.restore-props = false }' "/usr/share/glos/sounds/$name.wav"

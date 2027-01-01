@@ -17,7 +17,7 @@ Scope {
             if (told[e.key] || now < from || now > until) continue;
             told[e.key] = true;
             const left = Math.round((e.start - now) / 60);
-            if (wanted) Notices.add({ title: e.name, text: e.all ? "Today" : left > 1 ? "In " + left + " minutes, at " + When.said(e.hour) : left >= 0 ? "Now, at " + When.said(e.hour) : "It began at " + When.said(e.hour), icon: "calendar", glyph: "", actions: [], urgent: false, stay: 12000, go: () => Quickshell.execDetached(["glos-calendar", e.day]) });
+            if (wanted) Notices.add({ title: e.name, text: e.all ? "Today" : left > 1 ? "In " + left + " minutes, at " + When.said(e.hour) : left >= 0 ? "Now, at " + When.said(e.hour) : "It began at " + When.said(e.hour), icon: "calendar", glyph: "", actions: [], urgent: false, sound: "remind", stay: 12000, go: () => Quickshell.execDetached(["glos-calendar", e.day]) });
         }
     }
     Process {

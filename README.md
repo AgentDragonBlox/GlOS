@@ -1,4 +1,4 @@
-# GlOS
+# GlOS 27
 
 A Linux desktop made of glass, built on Arch Linux and Hyprland.
 
@@ -9,6 +9,7 @@ A Linux desktop made of glass, built on Arch Linux and Hyprland.
 - An installer that can put it next to Windows, or divide the disk as you like, with Secure Boot on
 - Disk lock, backup, firewall, printing, phone link, several desktops and screens
 - Windows apps through Wine
+- Its own sounds of glass and water
 - No telemetry
 
 ## Updates

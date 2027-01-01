@@ -1,0 +1,12 @@
+# Arch's own package brings its name back with each new version. This one comes before the start-up menu, which uses the name.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/lib/os-release
+Target = usr/share/glos/os-release
+
+[Action]
+Description = Putting the name of GlOS in place...
+When = PostTransaction
+Exec = /usr/bin/ln -sfT ../usr/share/glos/os-release /etc/os-release

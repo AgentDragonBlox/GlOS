@@ -12,9 +12,12 @@ Scope {
         target: Machine
         function onVolumeChanged() { pop.rise() }
         function onMutedChanged() { pop.rise() }
+        function onSpeakerChanged() { other.restart() }
     }
     Timer { interval: 3000; running: true; onTriggered: pop.ready = true }
-    function rise(): void { if (ready && Desk.open !== "control") { if (!Desk.level) level.screen = Desk.near(); Desk.level = true; leave.restart(); } }
+    Timer { id: other; interval: 700 } // something else plays now: its volume is another one, but nobody changed it
+    Timer { id: tap; interval: 150; onTriggered: if (!Machine.silent && !other.running) Sounds.play("volume") } // once the key or the slider is let go
+    function rise(): void { if (ready) tap.restart(); if (ready && Desk.open !== "control") { if (!Desk.level) level.screen = Desk.near(); Desk.level = true; leave.restart(); } }
     Timer { id: leave; interval: 1400; onTriggered: Desk.level = false }
 
     PanelWindow {

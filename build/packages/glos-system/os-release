@@ -1,0 +1,9 @@
+NAME="GlOS"
+PRETTY_NAME="GlOS 27"
+VERSION="27"
+VERSION_ID=27
+ID=glos
+ID_LIKE=arch
+ANSI_COLOR="38;2;47;159;238"
+HOME_URL="https://github.com/AgentDragonBlox/GlOS"
+BUG_REPORT_URL="https://github.com/AgentDragonBlox/GlOS/issues"

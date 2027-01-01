@@ -139,7 +139,7 @@ AppWindow {
         if (trash) { const n = paths.length === 1 ? "\u201c" + paths[0].split("/").pop() + "\u201d" : paths.length + " things"; ask.show("Delete " + n + " for good?", "This cannot be undone.", [{ name: "Delete", go: () => Mover.eraseForGood(paths) }, { name: "Keep", blue: true }]); }
         else Mover.trash(paths);
     }
-    function empty(): void { ask.show("Empty the trash?", "Everything in it is deleted for good. This cannot be undone.", [{ name: "Empty the trash", go: () => Mover.emptyTrash() }, { name: "Keep", blue: true }]) }
+    function empty(): void { ask.show("Empty the trash?", "Everything in it is deleted for good. This cannot be undone.", [{ name: "Empty the trash", go: () => { Mover.emptyTrash(); win.sound("trash"); } }, { name: "Keep", blue: true }]) }
     function bring(paths: var, to: string, copy: bool, after: var): void {
         if (!paths.length || !folder.isFolder(to) || ["computer:", "network:"].includes(to)) return;
         if (to === "trash:") { Mover.trash(paths); return; }
@@ -156,6 +156,7 @@ AppWindow {
     function hold(isCut: bool): void { if (!chosen.length || trash || picking) return; Mover.hold(chosen, isCut); cut = isCut ? chosen : [] }
     property var fresh: [] // a new folder asks for its name at once
     function makeFolder(): void { if (!writable) return; folder.find = ""; search.text = ""; fresh = [1]; Mover.makeFolder(at) }
+    function sound(name: string): void { Computer.start(["/usr/lib/glos/glos-sound", name]) }
     function say(text: string): void { note = text; hush.restart() }
     Timer { id: hush; interval: 7000; onTriggered: win.note = "" }
     Connections {
@@ -167,7 +168,7 @@ AppWindow {
             if (problem && problem !== "Stopped.") win.say(problem);
         }
     }
-    Connections { target: Computer; function onSaid(problem) { if (problem) win.say(problem) } function onConnected(path) { if (unlock.open) unlock.close(); if (path) win.go(path) } function onLocked(device, wrong) { unlock.ask(device, Computer.disks.find(d => d.device === device)?.name ?? "This drive", wrong) } }
+    Connections { target: Computer; function onSaid(problem) { if (problem) win.say(problem) } function onConnected(path) { if (unlock.open) unlock.close(); if (path) win.go(path) } function onLocked(device, wrong) { if (wrong) win.sound("no"); unlock.ask(device, Computer.disks.find(d => d.device === device)?.name ?? "This drive", wrong) } }
     Timer { interval: 4000; repeat: true; running: win.active; triggeredOnStart: true; onTriggered: { Computer.look(); if (win.computer) Computer.measure(); } }
     onComputerChanged: if (computer) Computer.measure()
 

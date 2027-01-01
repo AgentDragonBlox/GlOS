@@ -39,6 +39,8 @@ SetPage {
         PageButton { visible: !page.busy && page.count > 0 && Updates.state !== "restart"; blue: true; name: "Install"; onUsed: Updates.install() }
     }
     SetGroup {
+        SetRow { name: "Version"; PageText { strong: true; text: "GlOS " + (/^VERSION_ID="?([\w.]+)/m.exec(named.text())?.[1] ?? "") } }
+        FileView { id: named; path: "/usr/share/glos/os-release"; blockLoading: true; printErrors: false }
         SetRow { name: "Look every day"; help: "Tells you when an update is available."; Flip { name: "Look every day"; on: Settings.all.updateLook ?? true; onUsed: Settings.set("updateLook", !on) } }
         SetRow { name: "Install security updates automatically"; help: "Critical ones right away, others after a week without updates."; Flip { name: "Install security updates automatically"; on: Updates.alone; onUsed: Updates.leave(!on) } }
     }

@@ -201,6 +201,8 @@ AppWindow {
             onStateChanged: later.restart()
             Timer { id: later; interval: 40; onTriggered: if (screen.index === win.tab) screen.ending = win.finish() }
             onEnded: win.shut(index)
+            onBell: if (!rang.running) { rang.start(); Computer.start(["/usr/lib/glos/glos-sound", "no"]); }
+            Timer { id: rang; interval: 900 } // a key that is held down rings once, not thirty times a second
             onDid: line => { if (line.trim()) win.old = [line, ...win.old.filter(l => l !== line)].slice(0, 1000) }
             onLettersChanged: if (Math.abs(letters / Tone.text - (Settings.all.termSize ?? 13.5)) > 0.1) { const s = letters / Tone.text; Settings.set("termSize", s); letters = Qt.binding(() => (Settings.all.termSize ?? 13.5) * Tone.text) }
             onMenuWanted: (x, y) => {

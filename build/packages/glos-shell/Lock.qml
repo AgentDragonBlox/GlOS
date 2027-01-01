@@ -54,7 +54,7 @@ Scope {
         config: "glos-finger"
         onPamMessage: {
             if (responseRequired) { abort(); return; }
-            if (/failed to match/i.test(message)) { lock.missed++; lock.hint = lock.missed < 5 ? "That finger is not known. Try again" : "Type your password now"; if (lock.missed >= 5) abort(); }
+            if (/failed to match/i.test(message)) { lock.missed++; Sounds.play("no"); lock.hint = lock.missed < 5 ? "That finger is not known. Try again" : "Type your password now"; if (lock.missed >= 5) abort(); }
             else if (/again/i.test(message)) lock.hint = "Touch it once more";
         }
         onCompleted: result => {
@@ -75,6 +75,7 @@ Scope {
             if (result === PamResult.Success) { lock.wrong = ""; lock.off(); return; }
             if (!/^Too/.test(lock.wrong)) lock.wrong = result === PamResult.MaxTries ? "Too many tries. Wait a minute." : "That is not the right password";
             lock.tries++;
+            Sounds.play("no");
             lock.wrong = "";
         }
     }

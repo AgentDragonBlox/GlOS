@@ -10,6 +10,13 @@ Scope {
     PolkitAgent { id: agent }
     Binding { target: Desk; property: "asking"; value: agent.isActive }
     readonly property var flow: agent.flow
+    readonly property bool refused: flow?.failed ?? false
+    onRefusedChanged: if (refused) Sounds.play("no")
+    // Somebody without a password is never really asked, so then it stays silent.
+    readonly property bool waits: agent.isActive && (flow?.isResponseRequired ?? false)
+    property bool asked: false
+    onWaitsChanged: if (waits && !asked) { asked = true; Sounds.play("ask"); }
+    Connections { target: agent; function onIsActiveChanged() { if (!agent.isActive) ask.asked = false } }
     // In plain words for what GlOS itself asks. Other programs bring their own sentence.
     readonly property string what: /^net\.reactivated\.fprint/.test(flow?.actionId ?? "") ? "Then your fingers can be changed." : flow?.actionId === "org.glos.admin" ? "GlOS wants to change something for the whole computer." : flow?.message ?? ""
 

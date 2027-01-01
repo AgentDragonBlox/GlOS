@@ -21,7 +21,7 @@ Singleton {
     }
     function back(n: int): void { if (!work.running) { going = n; wrong = ""; work.command = ["pkexec", "--disable-internal-agent", "/usr/lib/glos/glos-admin", "back", String(n)]; work.running = true; } }
 
-    function startAgain(): void { Quickshell.execDetached(["systemctl", "reboot"]) }
+    function startAgain(): void { Sounds.leave(["systemctl", "reboot"]) }
 
     FileView {
         path: "/run/glos/copies.json"; watchChanges: true; printErrors: false

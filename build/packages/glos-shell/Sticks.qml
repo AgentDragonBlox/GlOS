@@ -20,11 +20,12 @@ Scope {
             }
         };
         walk(list, false, "");
-        if (here !== null && Object.keys(now).some(p => !here[p])) sticks.plugged();
+        if (here !== null && Object.keys(now).some(p => !here[p])) { Sounds.play("plug-in"); sticks.plugged(); }
+        else if (here !== null && Object.keys(here).some(p => !now[p])) Sounds.play("plug-out");
         for (const path in now) {
             if (here === null || here[path] || now[path].open) continue;
             const open = () => Quickshell.execDetached(["glos-files", "--stick", path]);
-            const note = { title: now[path].name, text: "Plugged in", icon: "files", glyph: "", actions: [{ text: "Open", invoke: open }], urgent: false, stay: 10000, go: open };
+            const note = { title: now[path].name, text: "Plugged in", icon: "files", glyph: "", actions: [{ text: "Open", invoke: open }], urgent: false, sound: "", stay: 10000, go: open };
             Notices.add(note);
             notes[path] = note;
         }

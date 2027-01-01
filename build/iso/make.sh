@@ -199,7 +199,7 @@ make_extra() {
 
 make_image() {
 	release
-	local disc=$work/disc mark esp size stamp; mark=$(date +%Y%m%d%H%M%S); stamp=$(date +%Y.%m.%d)${GLOS_AGAIN:+-$GLOS_AGAIN} # GLOS_AGAIN=2 for a second one on the same day
+	local disc=$work/disc mark esp size stamp; mark=$(date +%Y%m%d%H%M%S); stamp=$(sed -n "s/^VERSION_ID=//p" /usr/share/glos/os-release)-$(date +%Y.%m.%d)${GLOS_AGAIN:+-$GLOS_AGAIN} # GLOS_AGAIN=2 for a second one on the same day
 	rm -rf ${disc:?}
 	mkdir -p $disc/glos $disc/EFI/BOOT $disc/loader/entries $disc/boot
 	echo "== Squeezing"

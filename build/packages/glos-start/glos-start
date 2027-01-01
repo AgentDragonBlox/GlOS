@@ -72,5 +72,10 @@ if [[ -f /usr/lib/fwupd/efi/fwupdx64.efi.signed ]]; then
 	own=$(sed -n 's/^ID="\?\([a-z0-9._-]*\)"\?$/\1/p' /etc/os-release)
 	put $from/shimx64.efi "$to/${own:-arch}/shimx64.efi"
 	put $from/mmx64.efi "$to/${own:-arch}/mmx64.efi"
+	# Until version 27 GlOS was called Arch here. Only what is ours goes, and the folder only when nothing else is in it.
+	if [[ $own == glos && -d $to/arch ]]; then
+		for file in shimx64.efi mmx64.efi; do ! cmp -s "$from/$file" "$to/arch/$file" || rm "$to/arch/$file"; done
+		rmdir "$to/arch" 2>/dev/null || true
+	fi
 fi
 put $from/shimx64.efi $to/BOOT/BOOTX64.EFI

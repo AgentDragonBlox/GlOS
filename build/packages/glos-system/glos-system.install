@@ -1,5 +1,6 @@
 units="glos-wall.service glos-copies.service glos-proven.path glos-volumes.service glos-clock.path glos-guard.timer glos-lock.service glos-lock-match.service glos-keys.path avahi-daemon.service cups.socket cups.path"
 post_install() {
+	ln -sfT ../usr/share/glos/os-release /etc/os-release # before the boot picture is built, which takes the name along
 	systemctl -q enable $units
 	/usr/lib/glos/glos-printer ready
 	plymouth-set-default-theme glos
@@ -9,4 +10,5 @@ post_upgrade() { post_install; }
 pre_remove() {
 	systemctl -q disable $units
 	plymouth-set-default-theme bgrt
+	ln -sfT ../usr/lib/os-release /etc/os-release
 }

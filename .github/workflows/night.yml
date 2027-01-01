@@ -68,11 +68,12 @@ jobs:
         run: |
           grep -q "NEW DAY" /mnt/robot/report.md || exit 0
           sudo chown -R "$USER" /mnt/robot/out
+          v=$(sed -n 's/^VERSION_ID=//p' build/packages/glos-system/os-release)
           cd /mnt/robot/out
           n=$(sed -n 's/^- NEW DAY //p' report.md)
           (cd pictures && zip -q ../pictures.zip ./*)
           # First everything, unseen. Then all at once: "latest" moves on only when the day is complete.
-          gh release create "day-$n" --draft --title "Day $n" --notes-file report.md $(find . -maxdepth 1 -type f)
+          gh release create "day-$n" --draft --title "GlOS $v, day $n" --notes-file report.md $(find . -maxdepth 1 -type f)
           gh release edit "day-$n" --draft=false --latest
           # Older days are of no use to anybody: a computer always goes to the newest one.
           gh release list --limit 200 --json tagName --jq '.[].tagName' | grep '^day-' | sort -t- -k2 -n -r | tail -n +31 | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

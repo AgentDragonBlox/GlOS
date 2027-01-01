@@ -1,7 +1,7 @@
 # The GlOS apps: Files, Terminal, Calculator, System monitor and Calendar. Settings is part of glos-shell.
 
 pkgname=glos-apps
-pkgver=0.9.1
+pkgver=0.9.2
 pkgrel=1
 pkgdesc='The apps that come with GlOS'
 arch=(x86_64)

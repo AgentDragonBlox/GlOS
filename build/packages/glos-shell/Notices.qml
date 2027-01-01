@@ -31,6 +31,7 @@ Singleton {
             showing = [...showing, notice].slice(-3);
             came();
         }
+        if (!quiet && !notice.own && notice.sound !== "") Sounds.ring(notice.sound ?? (notice.urgent ? "important" : "message"));
         if (!notice.passing)
             kept = [notice, ...kept].slice(0, 20);
     }
@@ -68,7 +69,8 @@ Singleton {
             if (notices.muted.includes(id)) return;
             from.tracked = true;
             // A program may replace its own message, for example while something downloads.
-            for (const old of notices.kept.concat(notices.showing).filter(n => n.id === from.id)) {
+            const olds = notices.kept.concat(notices.showing).filter(n => n.id === from.id);
+            for (const old of olds) {
                 notices.hide(old);
                 notices.kept = notices.kept.filter(n => n.key !== old.key);
             }
@@ -79,6 +81,7 @@ Singleton {
                 picture: from.image, name: from.appName, appId: from.desktopEntry || from.appName,
                 actions: from.actions.filter(a => a.identifier !== "default").slice(0, 2),
                 urgent: from.urgency === NotificationUrgency.Critical, passing: from.transient,
+                sound: olds.length || from.hints["suppress-sound"] ? "" : undefined, // it rang before, or has a sound of its own
                 stay: from.expireTimeout > 0 ? Math.max(3000, Math.min(30000, from.expireTimeout)) : 7000 // thousandths of a second
             };
             from.closed.connect(() => {

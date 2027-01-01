@@ -79,8 +79,8 @@ int info() {
     const QString mem = read(u"/proc/meminfo"_s);
     const auto kb = [&](const char *k) { const auto m = QRegularExpression(QString::fromLatin1(k) + u":\\s+(\\d+)"_s).match(mem); return m.captured(1).toDouble() * 1024; };
     const double all = kb("MemTotal"), used = all - kb("MemAvailable");
-    const QString version = run(u"pacman"_s, {u"-Q"_s, u"glos-shell"_s}).section(u' ', 1).section(u'-', 0, 0).trimmed();
-    const QList<QPair<QString, QString>> rows{{u"System"_s, u"GlOS "_s + version}, {u"Desktop"_s, u"Hyprland"_s}, {u"Look"_s, glass.left(1).toUpper() + glass.mid(1) + u" glass, "_s + (look["night"_L1].toBool() ? u"dark"_s : u"light"_s)},
+    const auto named = QRegularExpression(u"^VERSION_ID=\"?([\\w.]+)"_s, QRegularExpression::MultilineOption).match(read(u"/usr/share/glos/os-release"_s));
+    const QList<QPair<QString, QString>> rows{{u"System"_s, QString(u"GlOS "_s + named.captured(1)).trimmed()}, {u"Desktop"_s, u"Hyprland"_s}, {u"Look"_s, glass.left(1).toUpper() + glass.mid(1) + u" glass, "_s + (look["night"_L1].toBool() ? u"dark"_s : u"light"_s)},
         {u"Memory"_s, u"%1 of %2 GB"_s.arg(used / 1073741824, 0, 'f', 1).arg(std::ceil(all / 1073741824), 0, 'f', 0)}, {u"Disk"_s, size(QStorageInfo::root().bytesAvailable()) + u" free"_s}};
     const int in = pictures && columns() > 46 ? 17 : 0;
     for (int i = 0; i < rows.size(); ++i) {

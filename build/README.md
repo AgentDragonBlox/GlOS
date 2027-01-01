@@ -54,7 +54,7 @@ It is made inside the test machine, from packages that are already there. Copy `
 - Pinned apps are kept in `settings.json` as `barPins` and `startPins`. Without them, the standard ones show.
 - The installer checks the whole stick before it offers to erase anything. It never offers the stick itself, nor anything plugged in from outside.
 - What an install did is in `/var/lib/glos/install.log` on the new computer.
-- The installer can use the largest free piece of a disk, the two parts of an older GlOS, or a whole disk. It picks the first by itself, but never something that erases. In a free piece it adds two parts, checks that all the others are the same as before, and takes its own two out again if anything goes wrong. Dividing by hand and locking the disk with a password are not there yet.
+- The installer can use the largest free piece of a disk, the two parts of an older GlOS, or a whole disk. It picks the first by itself, but never something that erases. In a free piece it adds two parts, checks that all the others are the same as before, and takes its own two out again if anything goes wrong.
 - **Dividing by hand** (`InstallHand.qml`, way `hand`): people erase parts and set how much GlOS gets, always at the end of the free room. What starts or repairs Windows cannot be erased while a Windows stays. The window only asks; `glos-install` looks at every answer again and refuses what does not fit. If it fails before anything is written into the new parts, the old table comes back.
 
 ## How a computer starts GlOS
@@ -186,6 +186,10 @@ Opening an `.exe` or `.msi` starts `glos-windows`, a small window of `glos-apps`
 - `glos-windows/known` lists programs that GlOS has itself, that are better from the App store, or that cannot work.
 - What cannot run: games with strict anti-cheat, programs that bring a driver, and today's Microsoft 365 and Adobe apps. Tried so far: 7-Zip (`.exe` and `.msi`), Notepad++, and small test programs (.NET, Direct3D 11, web links). No games.
 
+## The version
+
+GlOS carries the year, and this is 27. The number is only in `packages/glos-system/os-release`: change it there (two names and two numbers) and raise `pkgver`. Settings, `glos info`, the image and the releases take it from there. A hook (`94-glos-name.hook`) links `/etc/os-release` to it, because Arch's package puts its own name back. Updates of Arch and Hyprland count on as days, whatever the version.
+
 ## Updates
 
 Every night a robot takes the newest Arch, builds the glass for it and starts GlOS in a pretend computer. Only when the desktop, all six apps, Firefox, the sign-in screen and signing in work does it sign that day. Computers with GlOS then offer exactly what was tried.
@@ -285,6 +289,15 @@ A GlOS that is installed already gets the address with `sudo /usr/lib/glos/glos-
 - **Turning while locked.** Hyprland does not tell the lock screen its new size. The glass plugin does.
 - **The keyboard on the screen stays until the finger leaves it.** If its window went away under a finger, Qt would take the next touch for the same finger and lose it.
 - **Updates while the desktop runs.** It does not watch its own files, or an update would show an error box. A new version starts at the next sign-in.
+
+## Sounds
+
+Everything in GlOS plays its sounds with `glos-sound NAME`. That is the only place that looks at the switches in Settings, Sound (`sounds` and `soundsOff`). The files are `sound-*.wav` in `packages/glos-shell`, written by `sounds.py` there.
+
+- **When:** signing in and leaving, messages, important messages, reminders, low battery, charger and USB sticks, volume, a question for the password, a wrong one, and emptying the trash. Clicks, windows and menus are silent, and so is what a person just did, such as a picture of the screen.
+- **Messages** stay silent with Do not disturb, when one only replaces an older one, and when the app asks for no sound. Several at once ring once. Nothing rings over the welcome.
+- **The welcome** plays once for each time somebody signs in (`GLOS_FRESH` from `glos-desktop`). It waits for the speakers: `pw-play` gives up when there are none yet, as right after starting the computer.
+- **Leaving** takes two seconds longer, or the sound would be cut off. Without speakers, with them muted or with the sound off it goes at once.
 
 ## Settings
 

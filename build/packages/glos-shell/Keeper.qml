@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Quickshell.Services.UPower
 
 // Carries out what the person chose, for the parts that need someone to keep at it. It runs once, with the desktop.
 Scope {
@@ -59,9 +60,15 @@ Scope {
         if (level === 100) return;
         warned = level;
         plea = level === 3 ? { title: "The battery is empty", text: "The computer sleeps in a moment. Plug in the charger." } : { title: "Battery is low: " + Machine.charge + "%", text: level === 5 ? "Plug in the charger now." : "Plug in the charger soon." };
-        Object.assign(plea, { icon: "", glyph: "bat", actions: [], urgent: level < 15, stay: 6000 });
+        Object.assign(plea, { icon: "", glyph: "bat", actions: [], urgent: level < 15, sound: level < 15 ? "battery-low" : "battery", stay: 6000 });
         Notices.add(plea);
     }
+
+    // ---- Sounds: a welcome, once for each time somebody signs in, and the charger going in and out.
+    property int waits: Quickshell.env("GLOS_FRESH") === "yes" ? 30 : 0 // right after the computer starts, the speakers may come later than the desktop
+    Timer { interval: 200; repeat: true; running: keeper.waits > 0; onTriggered: if (Machine.speaker) { keeper.waits = 0; Sounds.welcome(); } else keeper.waits-- }
+    Timer { id: known; interval: 3000; running: true } // what is found at the start is not a change
+    Connections { target: UPower; function onOnBatteryChanged() { if (!known.running) Sounds.play(UPower.onBattery ? "plug-out" : "plug-in") } }
 
     // ---- A new screen size that nobody said yes to, with Settings gone or the computer switched off, goes back.
     readonly property string tried: Settings.all.screenTry || "" // until when, and what was chosen before

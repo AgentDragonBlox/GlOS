@@ -7,7 +7,7 @@
 
 pkgname=glos-start
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 pkgdesc='The GlOS start-up programs: Secure Boot, the choice between GlOS and Windows, and the start-up menu'
 arch=(x86_64)
 license=(BSD-2-Clause BSD-3-Clause GPL-3.0-or-later)

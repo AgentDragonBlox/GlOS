@@ -178,7 +178,7 @@ MenuWindow {
         Column {
             id: mix
             topPadding: 14; spacing: 12
-            readonly property var playing: Pipewire.nodes.values.filter(n => n.isStream && n.audio && n.type === PwNodeType.AudioOutStream).slice(0, 4)
+            readonly property var playing: Pipewire.nodes.values.filter(n => n.isStream && n.audio && n.type === PwNodeType.AudioOutStream && n.name !== "glos-sound").slice(0, 4)
             PwObjectTracker { objects: mix.playing }
             Tile {
                 width: parent.width
