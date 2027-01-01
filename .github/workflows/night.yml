@@ -39,6 +39,16 @@ jobs:
           else
             rmdir last # the very first night
           fi
+      - name: Fetch a clean Arch
+        # Docker's server turns GitHub's shared computers away now and then. The second place is Arch's own on GitHub.
+        run: |
+          for wait in 0 20 60 120 240; do
+            sleep $wait
+            for from in archlinux:latest ghcr.io/archlinux/archlinux:latest; do
+              if sudo docker pull -q "$from"; then sudo docker tag "$from" glos-arch; exit 0; fi
+            done
+          done
+          echo "::error::A clean Arch could not be fetched"; exit 1
       - name: The night
         env:
           GLOS_ROBOT: ${{ secrets.GLOS_ROBOT }}
@@ -47,7 +57,7 @@ jobs:
           sudo docker run --rm --privileged \
             -v "$PWD:/glos" -v /mnt/robot:/var/tmp/glos-robot -v /mnt/cache:/var/cache/pacman/pkg -v "$RUNNER_TEMP/robot.asc:/robot.asc:ro" \
             -e GLOS_ROBOT=/robot.asc -e GLOS_PLACE="https://github.com/$GH_REPO/releases/download/day-%" $([ ! -d last ] || echo -e GLOS_LAST=/glos/last) \
-            archlinux:latest bash -c 'pacman -Syu --noconfirm --needed arch-install-scripts btrfs-progs gnupg curl python >/dev/null && bash /glos/build/robot/night.sh'
+            glos-arch bash -c 'pacman -Syu --noconfirm --needed arch-install-scripts btrfs-progs gnupg curl python >/dev/null && bash /glos/build/robot/night.sh'
       - name: Tell what happened
         if: always()
         run: |
