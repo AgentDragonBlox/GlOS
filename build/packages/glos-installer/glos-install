@@ -228,7 +228,7 @@ unmake() { # takes our two parts out again, and only ours. Nothing was written y
 }
 
 go() {
-	local key value part_boot part_system on dir
+	local key value letters part_boot part_system on dir
 	# Not local: when something fails, bash has thrown the local ones away before the trap below cleans up with these.
 	name= way= n_boot= n_system= id_boot= id_system= made=no erased=no stays=
 	declare -gA a=()
@@ -327,6 +327,7 @@ go() {
 	inside systemd-machine-id-setup
 	inside useradd -m -G wheel,video -c "${a[name]}" "${a[login]}"
 	printf '%s:%s\n' "${a[login]}" "${a[password]}" | arch-chroot $new chpasswd
+	letters=${#a[password]}
 	unset 'a[password]'
 	dir=$new/home/${a[login]}/.config
 	mkdir -p "$dir/glos"
@@ -339,6 +340,7 @@ go() {
 	# So that the very first sign-in screen shows the picture and the glass that were chosen.
 	value=; [[ -z ${a[face]} ]] || value=/usr/share/glos/shell/icons/face-${a[face]}.png
 	inside bash -c 'systemd-tmpfiles --create glos-shell.conf 2>/dev/null; exec runuser -u "$1" -- /usr/lib/glos/glos-people show "${@:2}"' - "${a[login]}" "${a[glass]}" "${a[night]}" "${a[keyboard]}" "$value" "" || true
+	inside runuser -u greeter -- /usr/lib/glos/glos-people length "${a[login]}" "$letters" || true # the password goes on without Enter from the first time on
 	if [[ ${a[lock]:-no} == yes ]]; then inside /usr/lib/glos/glos-lock keys; fi # so that the password can be typed at the start
 	inside bash -c 'pacman-key --init && pacman-key --populate archlinux glos; ok=$?; gpgconf --homedir /etc/pacman.d/gnupg --kill all; exit $ok'
 	if any_windows; then

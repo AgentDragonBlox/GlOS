@@ -72,3 +72,4 @@ hl.bind("XF86PowerOff", function()
     if now == 1 then return end -- a hand holds the laptop there
     if glos_power then glos_power() else hl.exec_cmd("systemctl poweroff") end
 end, { locked = true })
+hl.bind("XF86PowerOff", function() if glos_power then glos_power() end end, { locked = true, release = true })

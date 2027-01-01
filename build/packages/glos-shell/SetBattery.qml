@@ -7,12 +7,12 @@ import Quickshell.Services.UPower
 SetPage {
     id: page
     title: "Battery"
-    help: !Machine.hasBattery ? "This computer has no battery. It runs from the socket." : Machine.charging ? "Plugged in." : "Not plugged in."
+    help: !Machine.hasBattery ? "This computer has no battery. It runs from the socket." : Machine.plugged ? "Plugged in." : "Not plugged in."
     property int limit: 0 // what the battery stops at, or 0 when it cannot be told to
     Process {
         id: look
         running: true
-        command: ["sh", "-c", "cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -n 1"]
+        command: ["/usr/lib/glos/glos-charge"]
         stdout: StdioCollector { onStreamFinished: page.limit = Number(text) || 0 }
     }
     Process { id: tell; onExited: look.running = true }
@@ -84,11 +84,21 @@ SetPage {
             help: "Apps stay open. Uses almost no power."
             Choice { name: "Sleep"; options: [{ value: 15, name: "15 min" }, { value: 30, name: "30 min" }, { value: 60, name: "1 hour" }, { value: 0, name: "Never" }]; value: Settings.all.sleepAfter ?? (Machine.virtual ? 0 : 30); onPicked: v => Settings.set("sleepAfter", v) }
         }
-        SetRow {
-            name: "Power button"
-            help: Fold.tells ? "It does nothing while the laptop is folded back." : ""
-            Choice { name: "Power button"; options: [{ value: "sleep", name: "Sleep" }, { value: "off", name: "Shut down" }, { value: "none", name: "Nothing" }]; value: Settings.all.powerKey ?? (Machine.virtual ? "off" : "sleep"); onPicked: v => Settings.set("powerKey", v) }
-        }
         SetRow { name: "Lock when you come back"; help: "Asks for your password. Windows key + L locks at once."; Flip { name: "Lock when you come back"; on: Settings.all.lockBack ?? true; onUsed: Settings.set("lockBack", !on) } }
+    }
+    SetGroup {
+        title: "Power button"
+        readonly property var does: [{ value: "sleep", name: "Sleep" }, { value: "dark", name: "Screen off" }, { value: "off", name: "Shut down" }, { value: "none", name: "Nothing" }]
+        id: button
+        SetRow {
+            name: "Press"
+            help: Fold.tells ? "Nothing while the laptop is folded back." : ""
+            Choice { name: "Press the power button"; options: button.does; value: Desk.button.tap; onPicked: v => Settings.set("powerKey", v) }
+        }
+        SetRow {
+            name: "Hold"
+            help: Settings.all.powerTells === false ? "This computer does not say how long it is held." : "For one second."
+            Choice { name: "Hold the power button"; options: button.does; value: Desk.button.hold; onPicked: v => Settings.set("powerHold", v) }
+        }
     }
 }

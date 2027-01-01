@@ -168,11 +168,20 @@ Scope {
         }
     }
 
-    // ---- Updates: one look a day.
+    // ---- Updates: a look at every start, and once a week while the computer stays on. What closes security holes is looked for
+    // every day, by glos-days guard, and a find comes here through Updates.
+    readonly property bool seeks: Settings.all.updateLook !== false && !Copies.now && !Copies.restart && Updates.state !== "restart"
+    property bool sought: false // since it was started
+    property int seeking: 0 // how often without an answer
+    FileView { id: start; path: "/proc/sys/kernel/random/boot_id"; blockLoading: true }
     Timer {
-        interval: 3600000; repeat: true
-        running: true
-        onTriggered: if (Settings.all.updateLook !== false && !Copies.now && !Copies.restart && Updates.state !== "restart" && Date.now() - (Settings.all.checkedAt ?? 0) > 86400000) Updates.check()
+        interval: keeper.sought || keeper.seeking > 4 ? 1800000 : 60000; repeat: true
+        running: keeper.seeks
+        onTriggered: {
+            const fresh = Settings.all.checkedStart === start.text().trim() && Date.now() - (Settings.all.checkedAt ?? 0) < 7 * 86400000;
+            if (fresh) { keeper.sought = true; return; }
+            if (Machine.online) { keeper.seeking++; Updates.check(); } // tried again a minute later, and after five times less often
+        }
     }
     property var offer: null // the message about it, which goes once there is nothing left to do
     function offered(notice: var): void { if (offer) Notices.drop(offer); if (notice) Notices.add(notice); offer = notice; }

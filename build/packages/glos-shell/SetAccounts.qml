@@ -27,7 +27,7 @@ SetPage {
             if (code === 126 || code === 127) return;
             page.bad = code !== 0;
             page.note = code === 0 ? done : said.text.trim().split("\n").pop() || "That did not work.";
-            if (code === 0) { if (page.form === "password") Quick.learn(0); page.form = page.out = ""; who.running = true; Machine.readName(); }
+            if (code === 0) { if (page.form === "password") Quick.look(); page.form = page.out = ""; who.running = true; Machine.readName(); }
         }
         function ask(what: var, secret: string, then: string): void { command = ["pkexec", "--disable-internal-agent", "/usr/lib/glos/glos-admin", ...what]; word = secret; done = then; running = true; }
     }

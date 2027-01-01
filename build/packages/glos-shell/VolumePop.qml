@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 
 // The volume or the brightness, shown for a moment when it changes and nothing on screen shows it already.
+// While the power button is held, it fills up to what comes next.
 Scope {
     id: pop
     property bool light: false // the brightness, not the volume
@@ -22,13 +23,19 @@ Scope {
     function rise(lit: bool): void {
         if (!ready) return;
         light = lit;
+        power = false;
         tap.restart();
         if (Desk.open === "control") return;
         if (!Desk.level) level.screen = Desk.near();
         Desk.level = true;
         leave.restart();
     }
-    Timer { id: leave; interval: 1400; onTriggered: Desk.level = false }
+    Timer { id: leave; interval: 1400; onTriggered: if (!Desk.holding) Desk.level = false }
+    property bool power: false
+    property real filled: 0
+    Timer { interval: 300; running: Desk.holding; onTriggered: { pop.power = true; fill.restart(); if (!Desk.level) level.screen = Desk.near(); Desk.level = true; } }
+    NumberAnimation { id: fill; target: pop; property: "filled"; from: 0; to: 100; duration: 700 }
+    Connections { target: Desk; function onHoldingChanged() { if (!Desk.holding && pop.power) { fill.stop(); leave.restart(); } } }
 
     PanelWindow {
         id: level
@@ -44,16 +51,17 @@ Scope {
         TipGlass { id: glass; x: 15; y: 15; width: 216; height: 42; radius: 21 }
         Shaded {
             anchors.fill: glass
-            Glyph { x: 15; y: 12; size: 18; path: pop.light ? Icons.sun : Icons.speaker + (Machine.silent ? Icons.mute : Icons.loud) }
+            Glyph { visible: pop.power || pop.light; x: 15; y: 12; size: 18; path: pop.power ? "M12 3v8M7.200 6.200a7.800 7.800 0 1 0 9.600 0" : Icons.sun }
+            StatusMark { visible: !pop.power && !pop.light; x: 14; y: 11; kind: "sound"; off: Machine.silent; level: Machine.volume }
         }
         Slab { x: 60; y: 32; width: 110; height: 8; radius: 5; high: Qt.rgba(0, 14 / 255, 32 / 255, 0.38); dent: Qt.vector3d(1, 3, 0.45); lip: 0.2 }
         Rectangle {
             x: 60; y: 32
-            width: Math.max(8, 110 * Math.min(100, pop.light ? Machine.brightness : Machine.volume) / 100); height: 8
+            width: Math.max(8, 110 * Math.min(100, pop.power ? pop.filled : pop.light ? Machine.brightness : Machine.volume) / 100); height: 8
             radius: 4
-            visible: pop.light || !Machine.silent
+            visible: pop.power || pop.light || !Machine.silent
             gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: "#8fe4ff" } GradientStop { position: 1; color: "#2f9fee" } }
         }
-        Words { x: 172; y: 15; width: 48; height: 42; align: Text.AlignRight; size: 13; weight: Font.DemiBold; text: pop.light ? Machine.brightness + "%" : Machine.muted ? "Off" : Machine.volume + "%" }
+        Words { x: 172; y: 15; width: 48; height: 42; align: Text.AlignRight; size: 13; weight: Font.DemiBold; text: pop.power ? ({ off: "Off", sleep: "Sleep", dark: "Dark" })[Desk.button.hold] ?? "" : pop.light ? Machine.brightness + "%" : Machine.muted ? "Off" : Machine.volume + "%" }
     }
 }

@@ -20,7 +20,7 @@ SetPage {
             readonly property real line: Math.max(20, (card.width - 36 - 3 * 104) / 2 + 12)
             readonly property var stops: [
                 { kind: "laptop", name: "This computer", under: Machine.online ? "Connected" : "Offline", on: true },
-                { kind: "router", name: Machine.network?.name ?? (Machine.cable ? "Cable" : "Wi-Fi"), under: Machine.network ? ["", "Weak signal", "Good signal", "Strong signal"][Machine.signal] : Machine.cable ? "Plugged in" : Machine.wifi && !Machine.wifiOn ? "Off" : "Not connected", on: Machine.online },
+                { kind: "router", name: Machine.network?.name ?? (Machine.cable ? "Cable" : "Wi-Fi"), under: Machine.network ? ["", "Weak signal", "Fair signal", "Good signal", "Strong signal"][Machine.signal] : Machine.cable ? "Plugged in" : Machine.wifi && !Machine.wifiOn ? "Off" : "Not connected", on: Machine.online },
                 { kind: "globe", name: "Internet", under: Machine.online && Machine.wires ? "Working" : "Out of reach", on: Machine.online && Machine.wires }
             ]
             spacing: -6

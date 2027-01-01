@@ -2,6 +2,7 @@ units="glos-wall.service glos-copies.service glos-proven.path glos-volumes.servi
 post_install() {
 	ln -sfT ../usr/share/glos/os-release /etc/os-release # before the boot picture is built, which takes the name along
 	systemctl -q enable $units
+	systemctl -q mask passim.service 2>/dev/null || true # fwupd brings it: it would share firmware files with the network
 	/usr/lib/glos/glos-printer ready
 	plymouth-set-default-theme glos
 	mkinitcpio -P >/dev/null 2>&1 || echo "The boot screen could not be built in" >&2

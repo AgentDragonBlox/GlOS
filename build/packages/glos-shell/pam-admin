@@ -1,0 +1,7 @@
+#%PAM-1.0
+# The question for the password when something changes for the whole computer. It takes the same as the lock, so a wrong one is
+# refused right away. After eight of them it takes a minute before the next try counts.
+auth       include      glos-lock
+account    include      system-auth
+password   include      system-auth
+session    include      system-auth

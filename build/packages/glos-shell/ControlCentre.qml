@@ -81,7 +81,7 @@ MenuWindow {
                     width: 143
                     name: Machine.hasBattery ? "Battery" : "Power"; path: Machine.hasBattery ? Icons.bat : Icons.plug
                     on: Machine.hasBattery || Machine.saving
-                    now: (Machine.hasBattery ? Machine.charge + "%" : Machine.saving ? "Saving" : "Full speed") + (Machine.hasBattery && Machine.saving ? ", saving" : Machine.hasBattery && Machine.charging ? ", charging" : "")
+                    now: (Machine.hasBattery ? Machine.charge + "%" : Machine.saving ? "Saving" : "Full speed") + (Machine.hasBattery && Machine.saving ? ", saving" : Machine.hasBattery && Machine.charging && !Machine.held ? ", charging" : "")
                     onFlipped: Machine.flipSaving()
                 }
             }
@@ -169,12 +169,7 @@ MenuWindow {
                         else wifi.asking = row.asked ? "" : row.modelData.name;
                     }
                 }
-                Item {
-                    x: 12; y: 12
-                    width: 18; height: 18
-                    Glyph { size: 18; path: Icons.wifi; opacity: 0.25 }
-                    Glyph { size: 18; path: [Icons.wifi1, Icons.wifi2 + Icons.wifi1, Icons.wifi][Math.max(0, Machine.bars(row.modelData) - 1)] }
-                }
+                StatusMark { x: 11; y: 11; level: Machine.bars(row.modelData) }
                 Words { x: 42; width: parent.width - 42 - state.width - 22; height: 42; lines: 1; elide: Text.ElideRight; text: row.modelData.name }
                 Words {
                     id: state

@@ -1,7 +1,7 @@
 # What GlOS does around the desktop: earlier versions and the start-up menu.
 
 pkgname=glos-system
-pkgver=0.13.0
+pkgver=0.13.1
 pkgrel=1
 pkgdesc='GlOS system: earlier versions, the start-up menu, the boot screen, the drivers, the volumes, other drives and printing'
 arch=(any)
@@ -9,8 +9,8 @@ license=(GPL-3.0-or-later)
 depends=(avahi bash btrfs-progs cryptsetup cups cups-filters curl fakeroot gnupg ipp-usb keyutils libarchive nss-mdns pacman glos-start linux linux-lts mkinitcpio nftables snapper plymouth polkit poppler sane sane-airscan systemd sudo udisks2 util-linux zram-generator)
 options=(!debug)
 install=glos-system.install
-source=(os-release 94-glos-name.hook glos-wall glos-wall.service glos-lock glos-lock.service glos-lock-match.service glos-keys.path glos-keys.service glos-printer glos-printer.service 70-glos-printer.rules glos.convs glos-days glos-guard.service glos-guard.timer updates glos.gpg glos-trusted glos-revoked glos-cards zram-generator.conf 90-glos-memory.conf sudoers glos-plymouth-quit.conf boot-pictures.tar.gz glos.plymouth glos.script mkinitcpio-glos.conf cmdline start-menu.png glos-proven.path glos-proven.service glos-tmpfiles.conf glos-copies glos-drivers glos-volumes glos-volumes.service glos-clock glos-clock.path glos-clock.service glos-drive glos-drive-look 50-glos-drives.rules org.glos.drive.policy mount_options.conf snapper-root start-menu.conf glos-copies.service 00-glos-1-update.hook 00-glos-2-install.hook 00-glos-3-remove.hook 95-glos-after.hook)
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
+source=(os-release 94-glos-name.hook glos-wall glos-wall.service glos-lock glos-lock.service glos-lock-match.service glos-keys.path glos-keys.service glos-printer glos-printer.service 70-glos-printer.rules glos.convs glos-days glos-guard.service glos-guard.timer updates glos.gpg glos-trusted glos-revoked glos-cards zram-generator.conf 90-glos-memory.conf 90-glos-safe.conf sudoers glos-plymouth-quit.conf boot-pictures.tar.gz glos.plymouth glos.script mkinitcpio-glos.conf cmdline start-menu.png glos-proven.path glos-proven.service glos-tmpfiles.conf glos-copies glos-drivers glos-volumes glos-volumes.service glos-clock glos-clock.path glos-clock.service glos-drive glos-drive-look 50-glos-drives.rules org.glos.drive.policy mount_options.conf snapper-root start-menu.conf glos-copies.service 00-glos-1-update.hook 00-glos-2-install.hook 00-glos-3-remove.hook 95-glos-after.hook)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
 
 package() {
 	install -Dm755 glos-copies glos-drivers glos-cards glos-volumes glos-days glos-clock glos-drive glos-drive-look glos-printer glos-lock glos-wall -t "$pkgdir/usr/lib/glos/"
@@ -28,7 +28,7 @@ package() {
 	# The owner's key, for pacman-key --populate glos. The secret half is outside this project, see build/robot/keys.sh.
 	install -Dm644 glos.gpg glos-trusted glos-revoked -t "$pkgdir/usr/share/pacman/keyrings/"
 	install -Dm644 zram-generator.conf -t "$pkgdir/usr/lib/systemd/"
-	install -Dm644 90-glos-memory.conf -t "$pkgdir/usr/lib/sysctl.d/"
+	install -Dm644 90-glos-memory.conf 90-glos-safe.conf -t "$pkgdir/usr/lib/sysctl.d/"
 	install -dm750 "$pkgdir/etc/sudoers.d"
 	install -m440 sudoers "$pkgdir/etc/sudoers.d/glos"
 	install -Dm644 ./*.hook -t "$pkgdir/usr/share/libalpm/hooks/"

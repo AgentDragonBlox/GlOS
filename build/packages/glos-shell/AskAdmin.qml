@@ -23,7 +23,6 @@ Scope {
         function onAuthenticationSucceeded() { if (ask.own && ask.long > 0) Quick.learn(ask.long) }
         function onAuthenticationFailed() {
             ask.silent = ask.tried !== "" && word.text !== ask.tried;
-            if (ask.tried !== "") Quick.miss();
             ask.tried = "";
             if (!ask.silent) { ask.again = false; word.text = ""; Sounds.play("no"); }
         }
@@ -33,7 +32,7 @@ Scope {
     readonly property bool waits: agent.isActive && (flow?.isResponseRequired ?? false)
     property bool asked: false
     onWaitsChanged: if (waits && !asked) { asked = true; Sounds.play("ask"); } else if (waits && again) { again = false; go.used(); }
-    Connections { target: agent; function onIsActiveChanged() { if (!agent.isActive) ask.asked = false } }
+    Connections { target: agent; function onIsActiveChanged() { if (agent.isActive) Quick.look(); else ask.asked = false } }
     // In plain words for what GlOS itself asks. Other programs bring their own sentence.
     readonly property string what: /^net\.reactivated\.fprint/.test(flow?.actionId ?? "") ? "Then your fingers can be changed." : flow?.actionId === "org.glos.admin" ? "GlOS wants to change something for the whole computer." : flow?.message ?? ""
 

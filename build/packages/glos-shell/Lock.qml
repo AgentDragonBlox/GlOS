@@ -19,7 +19,7 @@ Scope {
     property int missed: 0
     property bool open: false // there is no password
 
-    function on(): void { if (!held.locked) { Settings.set("keyboardNow", ""); Quickshell.execDetached(["touch", mark]); look.running = true; held.locked = true; missed = 0; hint = ""; Fingers.look(); feel.restart(); Desk.close(); } }
+    function on(): void { if (!held.locked) { Settings.set("keyboardNow", ""); Quickshell.execDetached(["touch", mark]); look.running = true; Quick.look(); held.locked = true; missed = 0; hint = ""; Fingers.look(); feel.restart(); Desk.close(); } }
     function off(): void { held.locked = false; feel.stop(); hand.abort(); Quickshell.execDetached(["rm", "-f", mark]); word = ""; }
 
     Process { id: look; running: true; command: ["sh", "-c", "passwd -S; exec /usr/lib/glos/glos-people open"]; stdout: StdioCollector { onStreamFinished: lock.open = text.split(" ")[1] === "NP" } }
@@ -42,7 +42,6 @@ Scope {
                 opacity: 0
                 Component.onCompleted: opacity = 1
                 Behavior on opacity { NumberAnimation { duration: 220 } }
-                onForgets: Quick.learn(0)
                 onEntered: word => { lock.word = word; lock.long = word.length; lock.from = face; if (!pam.start()) refuse("The password could not be checked. Try again."); }
                 onPower: what => Desk.power(what)
                 Connections { target: lock; function onTriesChanged() { face.refuse(lock.wrong) } }

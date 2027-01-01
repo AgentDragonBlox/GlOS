@@ -151,6 +151,7 @@ Files lists the drives of Windows and other systems inside the computer, next to
 
 - **Folded**, the built-in keyboard and touchpad are off, and the power button does nothing (`fold.lua`). Keyboards that are plugged in go on working.
 - **The power button** belongs to GlOS while its desktop runs: otherwise systemd would switch the computer off at once. Settings, Battery says what it does. Held down for several seconds it still switches off, which the computer itself does.
+- **Pressing and holding.** Some laptops send the press and the letting go at once, so holding cannot be told. GlOS notices (`powerTells`) and Settings says so.
 - **Turning.** `glos-tilt` listens to `iio-sensor-proxy`. On some laptops that one stays silent although the sensor works, so `glos-tilt` then reads the sensor itself.
 - **Tested** with pretend switches and a pretend sensor. **To check** on a real one: `monitor-sensor --accel`, and which sensors there are in `/sys/bus/iio/devices/*/name`.
 
@@ -169,6 +170,11 @@ Files lists the drives of Windows and other systems inside the computer, next to
 - **Moving apps.** The store apps move as one set, and the old set goes only when the new one is whole. Steam's folder `steamapps` becomes a link to the volume. Neither may stop when its window closes.
 - **To check:** cut the power during a shrink and during a move, close the window halfway, and compare the Windows parts before and after.
 
+## Battery, screen size
+
+- **Stop charging at 80%** is `glos-charge`, and `glos-charge.service` sets it again at every start. A Dell only keeps to the numbers in the charging mode "Custom" (`charge_types`), so GlOS chooses that and puts the old mode back at 100%.
+- **Resolution** offers what the screen lists. Unless somebody answers "Keep" within 15 seconds, the old one comes back (`SetDisplay.qml`).
+
 ## How other apps match
 
 - **Frame.** An app that leaves its frame to the desktop gets the glass strip with our buttons. When it fills the screen, the strip lies above the screen's edge, and comes down when the pointer rests at the top or a finger pulls there (`glos.top` in `windows.lua`, `lookHigh` in `glos.patch`).
@@ -186,6 +192,7 @@ Files lists the drives of Windows and other systems inside the computer, next to
 - **App store.** The button opens Bazaar, which shows Flathub. `glos-shell.install` takes up Flathub's address. Installing from Flathub needs no password for the owner; a package file from elsewhere does. Settings, Apps removes such apps too.
 - **`glos-store` starts Bazaar**, not the button itself. It hides what GlOS already has from elsewhere, such as Steam. Bazaar takes that list as plain text, one app on a line (`--extra-blocklist`).
 - **The first list of apps** is about 100 MB. `glos-store ready` fetches it a little after the first sign-in, so that nobody meets an endless "Refreshing". Not on a phone's internet, and not in the installer.
+- **How large apps are.** `glos-sizes` counts for Settings, Apps what an app fetched later, its games, data and cache. The package list knows only what came in the package: 20 MB for Steam.
 - **Steam's first start.** The first time it downloads about 1 GB (3 GB on the disk) and shows nothing at first, so GlOS says so. Steam and its 32-bit parts are in Arch's `multilib` list, which `build.sh` turns on.
 - **Sharp games.** Programs made for the older X system, which are Steam and most games, get the real dots of the screen (`force_zero_scaling` in `desktop.lua`). `glos-looks` tells them how large their letters should be, as `Xft.dpi`. Steam no longer listens to `STEAM_FORCE_DESKTOPUI_SCALING`.
 - **Borderless games.** One that opens a plain window as large as the screen gets real full screen (`fit` in `windows.lua`).
@@ -233,7 +240,9 @@ Every night a robot takes the newest Arch, builds the glass for it and starts Gl
 - **Two keys.** Yours says which robots may sign and signs GlOS's own packages. It stays in the test machine (`~/.glos-update-key`). Never put it in the project, on GitHub or in a message. The robot has a key of its own; if that is ever stolen, `keys.sh allow` with the next number and a new robot shuts the old one out.
 - **What a computer refuses:** a wrong signature, a robot that is not allowed, a changed list or package, an older list of robots. It gets everything first and changes nothing until all of it has been checked.
 - **Security.** `secure.py` asks Debian, Alpine, Arch, Mozilla and CISA what was repaired in which version, and the public record of each hole how bad it is. The day then says `fix critical zlib 1:1.4`: whoever has an older one has the hole. Critical means used in attacks already, or called so by those who make the program. When a list does not answer, the day goes out all the same and the report says so.
-- **On a computer** `glos-days guard` looks every three hours (`glos-guard.timer`). It installs a critical one right away, and any other security update when the computer has had no update for a week. Always the whole day, because only that was tried. Not with less than 40% battery, on a phone's internet, while an earlier version is tried, or when somebody just went back from that day. It never restarts the computer. Settings, Updates turns it off (`/etc/glos/alone`).
+- **On a computer** `glos-days guard` looks for security updates at every start and then once a day (`glos-guard.timer` comes by every half hour, as a laptop that slept has not counted). It installs a critical one right away, and any other security update when the computer has had no update for a week. Always the whole day, because only that was tried. Not with less than 40% battery, on a phone's internet, while an earlier version is tried, or when somebody just went back from that day. It never restarts the computer. Settings, Updates turns it off (`/etc/glos/alone`).
+- **The desktop** looks for everything at every start and then once a week while the computer stays on (`Keeper.qml`).
+- **How far an update is** stands in `/run/glos/far`, written by `glos-days`: a number up to 100, then `end` and how it went. Settings reads it, also when it was closed meanwhile.
 - **Without an address** in `packages/glos-system/updates`, GlOS says "No updates yet".
 
 ### Your own change goes out
@@ -270,11 +279,18 @@ A GlOS that is installed already gets the address with `sudo /usr/lib/glos/glos-
 - **The sign-in screen cannot open anybody's files.** The desktop puts a copy of the wallpaper, picture and glass style in `/var/lib/glos/people` (`glos-people`).
 - **The lock survives a crash.** Hyprland keeps the screen covered, and the desktop starts again locked.
 - **Sleep waits for the lock**, three seconds at most (`Nap.qml`). The virtual machine never rests by itself unless you choose a time in Settings, Battery.
-- **Passwords** go through `/etc/pam.d/glos-sign-in` and `glos-lock`.
-- **Without Enter.** GlOS notes how long a password is when it was right, never the password (`Quick.qml`, and `glos-people` for the sign-in screen). When as much is typed, it is tried. Somebody who reads that file knows the length, so only its owner can, and Settings, Accounts turns it off. Two misses, and it is learnt anew.
+- **Passwords** go through `/etc/pam.d/glos-sign-in`, `glos-lock` and `polkit-1` (`pam-admin`, for questions from the desktop). `nodelay` is on both `pam_faillock` and `pam_unix`: each of them would hold back a wrong answer for two seconds. Eight wrong ones still lock for a minute.
+- **Without Enter.** GlOS notes how long a password is, never the password (`glos-people`, `Quick.qml`): at the installation, when it is changed in Settings, and whenever it was right. The desktop and the sign-in screen each keep a note that the other can read, and the newest one counts. When as much is typed, it is tried. A wrong one is refused right away and changes nothing. Somebody who reads that note knows the length, so only its owner and the sign-in screen can, and Settings, Accounts turns it off.
 - **The eye** in every field for a password is part of `Field.qml`.
 - **Fingerprints** are called 1, 2, 3. fprintd wants the name of a finger, so they take its names in a fixed order (`Fingers.qml`).
 - **This computer only.** `/etc/glos/screen.lua` sets the screens, `/etc/glos/own.lua` adds anything else.
+
+## Who may do what
+
+- **Everything that changes the computer** goes through `glos-admin`, which asks for the password and knows only a fixed list of things. Without a password: installing apps from Flathub, opening drives (not the part a computer starts from, `50-glos-drives.rules`), and the time zone.
+- **From the network** nobody gets in (`glos-wall`). There is no SSH server on, and root has no password. `90-glos-safe.conf` keeps others from sending the traffic another way.
+- **Only the test bench** has SSH, a person without a password and `sudo` without asking. To see that none of it gets into an image, look into `/var/tmp/glos-iso/system` after making one: `etc/shadow`, `etc/sudoers.d`, `etc/systemd/system`, and no `glos-testbench` in `var/lib/pacman/local`.
+- **Whoever can change the repository** can change what the robot signs. So the account on GitHub needs two-step sign-in. The robot's tools are named by their exact content in `night.yml`; change that line on purpose when they get a new version.
 
 ## The disk lock
 
@@ -348,9 +364,11 @@ Every choice is kept in `~/.config/glos/settings.json`. The desktop and all wind
 | `screenKeys` | When the keyboard on the screen comes: `folded`, `always` or `never` |
 | `keyboard`, `keyboard2` | The keyboard, and a second one to change to. Empty for none |
 | `clock12` | `true` writes 2:05 PM |
+| `dateFormat` | The date on the taskbar: `dd/MM/yyyy`, `MM/dd/yyyy`, or nothing for Fri 1 Jan |
 | `naturalScroll`, `padScroll` | The page follows the wheel (usually not), and the fingers on a touchpad (usually) |
 | `quickSignIn` | `false` waits for Enter after a password |
-| `powerKey` | What the power button does: `sleep`, `off` or `none` |
+| `powerKey`, `powerHold` | What the power button does when it is pressed, and when it is held: `sleep`, `dark`, `off` or `none` |
+| `powerTells` | `false` once the computer turned out not to say how long its power button is held |
 | `colours` | A filter over the screen: `turned`, `grey`, `red`, `green`, `blue`, or empty |
 | `pointerSize`, `stickyKeys`, `flashes`, `lessMotion` | Easier to see, press, notice and bear |
 | `phone` | `true` runs the phone link |

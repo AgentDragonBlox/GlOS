@@ -75,12 +75,8 @@ PanelWindow {
             Text { visible: panel.tongue > 0; width: 21; height: 20; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: Boards.mark(Boards.now); color: "white"; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 8; font { family: "Inter Variable"; pixelSize: 14; weight: Font.Bold } }
             Item { visible: Fold.handy; width: 21; height: 20; Glyph { size: 20; thick: 2; path: "M2.500 6h19v12h-19zM8 14.500h8M6.500 10h.01M10.200 10h.01M13.800 10h.01M17.500 10h.01" } }
             // Wi-Fi with its strength, or the cable. Faint when there is no internet.
-            Item {
-                width: 20; height: 20
-                Glyph { size: 20; thick: 2; path: Machine.wifi && !Machine.cable ? Icons.wifi : Icons.cable; opacity: Machine.cable ? 1 : 0.35 }
-                Glyph { size: 20; thick: 2; visible: Machine.network !== null && !Machine.cable; path: [Icons.wifi1, Icons.wifi2 + Icons.wifi1, Icons.wifi][Math.max(0, Machine.signal - 1)] }
-            }
-            Glyph { size: 20; thick: 2; path: Icons.speaker + (Machine.silent ? Icons.mute : Icons.loud) }
+            StatusMark { cable: Machine.cable !== null || !Machine.wifi; level: Machine.cable ? 4 : Machine.network !== null ? Math.max(1, Machine.signal) : 0 }
+            StatusMark { kind: "sound"; off: Machine.silent; level: Machine.volume }
             Glyph { visible: !Machine.hasBattery; size: 20; thick: 2; path: Icons.plug }
             BatteryMark { visible: Machine.hasBattery; width: 20 + Desk.cell; charge: Machine.charge; charging: Machine.charging; says: Desk.cellSays }
         }
@@ -115,7 +111,7 @@ PanelWindow {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 height: 16; verticalAlignment: Text.AlignVCenter
-                text: Qt.formatDate(clock.date, "ddd d MMM")
+                text: Qt.formatDate(clock.date, Settings.all.dateFormat || "ddd d MMM")
                 color: "white"
                 font { family: "Inter Variable"; pointSize: 9.375; weight: Font.Bold }
             }

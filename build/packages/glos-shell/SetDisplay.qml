@@ -32,6 +32,8 @@ SetPage {
         stdout: StdioCollector {
             onStreamFinished: {
                 try { page.screens = JSON.parse(text).filter(m => m.name !== "FALLBACK").sort((a, b) => a.name < b.name ? -1 : 1); } catch (e) { return; }
+                if (page.wants && page.screen && page.dots !== page.wants) { page.cannot = page.wants.replace("x", " \u00d7 "); page.undo(); }
+                page.wants = "";
                 if (!page.screen) page.picked = (page.screens.find(m => m.focused) ?? page.screens[0])?.name ?? "";
             }
         }
@@ -39,6 +41,30 @@ SetPage {
     Connections { target: Screens; function onAllChanged() { later.restart() } } // one was plugged in or out
     // The speeds this screen can do at the size it has now.
     readonly property var speeds: !screen || screen.disabled ? [] : [...new Map(screen.availableModes.map(m => /^(\d+x\d+)@([\d.]+)Hz$/.exec(m)).filter(m => m && m[1] === screen.width + "x" + screen.height).map(m => [Math.round(m[2]), m[1] + "@" + m[2]])).entries()].sort((a, b) => a[0] - b[0])
+    // How many dots it shows: { name, note, value: the mode }. Laptops often name only their own size. The graphics card then draws
+    // a smaller picture of the same shape and enlarges it, so those are offered as well (Hyprland makes the mode).
+    readonly property var sizes: {
+        if (!screen || screen.disabled) return [];
+        const all = new Map();
+        for (const m of screen.availableModes) {
+            const [, w, h, hz] = /^(\d+)x(\d+)@([\d.]+)Hz$/.exec(m) ?? [];
+            if (!w || w < 1024 || h < 600) continue;
+            const was = all.get(w + "x" + h);
+            if (!was || Number(hz) > Number(was.hz)) all.set(w + "x" + h, { w: Number(w), h: Number(h), hz: hz });
+        }
+        const best = [...all.values()][0]; // the one it was made for is named first
+        if (!best) return [];
+        if (all.size < 4) {
+            const shape = best.w / best.h, near = r => Math.abs(shape - r) < 0.02;
+            const more = near(1.6) ? [[2560, 1600], [1920, 1200], [1680, 1050], [1440, 900], [1280, 800]] : near(16 / 9) ? [[2560, 1440], [1920, 1080], [1600, 900], [1280, 720]]
+                : [0.85, 0.75, 0.66].map(part => [Math.round(best.w * part / 8) * 8, Math.round(best.h * part / 2) * 2]);
+            for (const [w, h] of more) if (w < best.w && w >= 1024 && !all.has(w + "x" + h)) all.set(w + "x" + h, { w: w, h: h, hz: best.hz });
+        }
+        return [...all.values()].sort((a, b) => b.w * b.h - a.w * a.h).map(s => ({ name: s.w + " \u00d7 " + s.h, note: s === best ? "Made for this screen" : "", value: s.w + "x" + s.h + "@" + s.hz }));
+    }
+    readonly property string dots: screen ? screen.width + "x" + screen.height : ""
+    property string wants: "" // the size that was just asked for
+    property string cannot: "" // one that this screen did not take
     // Does something to the screens, and asks whether it may stay.
     function risk(does: var): void {
         if (!before) before = [Settings.all.mainScreen ?? "", way, Settings.all.screens ?? ""];
@@ -103,6 +129,15 @@ SetPage {
         SetRow { name: "Size of everything"; help: page.several && page.screen ? "On \u201c" + page.called(page.screen) + "\u201d." : "Text, buttons and pictures together."; Choice { name: "Size of everything"; options: [{ value: 0.75, name: "Small" }, { value: 1, name: "Normal" }, { value: 1.125, name: "Large" }]; value: page.size; onPicked: v => { if (v !== page.size) page.change({ size: v }) } } }
     }
     SetGroup {
+        visible: page.sizes.length > 1
+        SetRow {
+            name: "Resolution"
+            help: page.cannot ? "This screen cannot show " + page.cannot + "." : page.several && page.screen ? "On \u201c" + page.called(page.screen) + "\u201d." : "Lower is less sharp, but faster in games."
+            bad: page.cannot !== ""
+            PageButton { name: page.dots.replace("x", " \u00d7 "); onUsed: chooser.open = true }
+        }
+    }
+    SetGroup {
         SetRow { name: "Brightness"; Range { name: "Brightness"; width: page.width < 440 ? 150 : 262; value: Machine.brightness; now: Machine.brightness + "%"; onMoved: v => Machine.setBrightness(v) } }
         SetRow { name: "Night light"; help: "Warmer colours, easier on your eyes."; Flip { name: "Night light"; on: Machine.warm; onUsed: Settings.set("nightLight", !on) } }
     }
@@ -120,5 +155,12 @@ SetPage {
     SetGroup {
         visible: page.speeds.length > 1
         SetRow { name: "Smoothness"; help: page.several && page.screen ? "On \u201c" + page.called(page.screen) + "\u201d." : "A lower number saves battery."; Choice { name: "Smoothness"; options: page.speeds.slice(-4).map(s => ({ value: s[0], name: s[0] + " Hz" })); value: Math.round(page.screen?.refreshRate ?? 0); onPicked: v => page.change({ mode: page.speeds.find(s => s[0] === v)[1] }) } }
+    }
+    SetChooser {
+        id: chooser
+        page: page; title: "Resolution"
+        rows: page.sizes
+        value: page.sizes.find(s => s.value.startsWith(page.dots + "@"))?.value
+        onPicked: value => { page.cannot = ""; if (value.startsWith(page.dots + "@")) return; page.change({ mode: value }); page.wants = value.split("@")[0]; }
     }
 }

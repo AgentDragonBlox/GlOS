@@ -254,9 +254,44 @@ Singleton {
     GlobalShortcut { appid: "glos"; name: "start"; description: "Open the start menu"; onReleased: desk.toggle("start") } // the key alone, so on letting go
     GlobalShortcut { appid: "glos"; name: "find"; description: "Search"; onPressed: desk.toggle("find") }
     GlobalShortcut { appid: "glos"; name: "control"; description: "Open the Control Centre"; onPressed: desk.toggle("control") }
-    GlobalShortcut { appid: "glos"; name: "power"; description: "The power button"; onPressed: pressed.restart() }
-    property real woke: 0 // the press that wakes the computer does not send it back to sleep
-    Timer { id: pressed; interval: 400; onTriggered: { const does = Settings.all.powerKey ?? (Machine.virtual ? "off" : "sleep"); if (does !== "none" && Date.now() - desk.woke > 4000) desk.power(does); } }
+    // ---- The power button: pressed, or held for a second. One press can come from two places at once, and from some only
+    // as a short tap, so letting go counts when all are up and nothing follows for a moment.
+    readonly property var button: ({ tap: Settings.all.powerKey ?? (Machine.virtual ? "off" : "sleep"), hold: Settings.all.powerHold ?? "off" })
+    property int fingers: 0
+    property double since: 0
+    property bool spent: false // this press has done something
+    property bool soon: false // the screen goes off once the button is let go, as letting go would light it again
+    property double woke: 0 // the press that wakes the computer, or lights the screen, does nothing else
+    property bool dark: false // the screen is off
+    readonly property bool holding: ripen.running
+    signal darken()
+    onDarkChanged: if (!dark) woke = Math.max(woke, Date.now() - 3000)
+    function pushed(): void {
+        const now = Date.now();
+        if (now - since > 15000) fingers = 0; // the end of that press was never told, as when the computer slept
+        if (++fingers > 1) return;
+        brief.stop();
+        since = now;
+        spent = dark || now - woke < 4000;
+        if (!spent && button.hold !== "none") ripen.restart();
+    }
+    function letGo(): void {
+        if (!fingers || --fingers) return;
+        const real = Date.now() - since > 90;
+        if (Settings.all.powerTells !== true && Settings.all.powerTells !== real) Settings.set("powerTells", real); // whether this computer says how long
+        ripen.stop();
+        if (soon) { soon = false; darken(); }
+        if (!spent) brief.restart();
+    }
+    function acts(what: string): void {
+        if (spent) return;
+        spent = true;
+        if (dark || Date.now() - woke < 4000) return;
+        if (what === "dark") { if (fingers) soon = true; else darken(); } else if (what !== "none") power(what);
+    }
+    Timer { id: ripen; interval: 1000; onTriggered: desk.acts(desk.button.hold) }
+    Timer { id: brief; interval: 250; onTriggered: desk.acts(desk.button.tap) }
+    GlobalShortcut { appid: "glos"; name: "power"; description: "The power button"; onPressed: desk.pushed(); onReleased: desk.letGo() }
     GlobalShortcut { appid: "glos"; name: "brighter"; description: "Brighter screen"; onPressed: Machine.stepBrightness(1) }
     GlobalShortcut { appid: "glos"; name: "dimmer"; description: "Darker screen"; onPressed: Machine.stepBrightness(-1) }
     GlobalShortcut { appid: "glos"; name: "lock"; description: "Lock the screen"; onPressed: desk.lock() }

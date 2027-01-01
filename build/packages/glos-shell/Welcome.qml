@@ -29,12 +29,12 @@ FocusScope {
     property bool typing: false // the keyboard on the screen is open
     readonly property real keysTop: height - 12 - board.height
     // When as much is typed as the password is long, it is tried without Enter. Meanwhile one can type on, and then nothing is said.
-    readonly property int length: strikes < 2 ? person.length ?? 0 : 0
+    // A password that was made longer somewhere else would never be finished that way, so after five in a row it waits for Enter.
+    readonly property int length: strikes < 5 ? person.length ?? 0 : 0
     property int strikes: 0
     property string tried: "" // what is being tried that way
     property bool again: false // Enter was pressed meanwhile
     readonly property bool strays: tried !== "" && word.text !== tried
-    signal forgets // the length cannot be right any more
     signal entered(string word)
     signal chosen(int index)
     signal power(string what)
@@ -43,7 +43,7 @@ FocusScope {
         if (tried !== "") {
             const moved = strays, next = again;
             tried = ""; again = false;
-            if (++strikes === 2) forgets();
+            strikes++;
             if (moved && !/^Too/.test(why)) { if (next) resend.restart(); return; }
         }
         wrong = open ? "Type your password" : why; asks = true; busy = false; word.text = ""; word.forceActiveFocus(); shake.restart();

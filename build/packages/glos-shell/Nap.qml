@@ -12,7 +12,7 @@ Scope {
     readonly property real sleep: Settings.all.sleepAfter ?? (Machine.virtual ? 0 : 30)
     readonly property bool ask: Settings.all.lockBack ?? true
 
-    function screens(on: bool): void { Quickshell.execDetached(["hyprctl", "dispatch", `hl.dsp.dpms({ action = "${on ? "on" : "off"}" })`]) }
+    function screens(on: bool): void { Desk.dark = !on; Quickshell.execDetached(["hyprctl", "dispatch", `hl.dsp.dpms({ action = "${on ? "on" : "off"}" })`]) }
 
     // A timer whose length changes while it runs never goes off, so each length gets a new one.
     component Away: Variants {
@@ -31,6 +31,8 @@ Scope {
     Away { minutes: nap.watching ? 0 : nap.dark; onReached: { if (nap.ask) Desk.lock(); blank.restart(); } }
     Away { minutes: nap.watching ? 0 : nap.sleep; onReached: Desk.power("sleep") }
     Away { minutes: Desk.locked && !Machine.virtual ? 0.75 : 0; onReached: nap.screens(false) } // locked by hand: nobody needs to see it for long
+    IdleMonitor { enabled: Desk.dark; timeout: 1; respectInhibitors: false; onIsIdleChanged: if (!isIdle) Desk.dark = false } // somebody touched something: Hyprland lights the screen
+    Connections { target: Desk; function onDarken() { if (nap.ask) Desk.lock(); blank.restart(); } }
     Timer { id: blank; interval: 900; onTriggered: nap.screens(false) }
 
     // ---- The computer waits with falling asleep until the lock is really on, so nobody sees the desktop when it wakes.

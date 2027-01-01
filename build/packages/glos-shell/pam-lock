@@ -1,7 +1,7 @@
 #%PAM-1.0
 # Unlocking. After eight wrong passwords it takes a minute before the next try counts.
-auth       required                    pam_faillock.so      preauth deny=8 unlock_time=60
-auth       [success=1 default=bad]     pam_unix.so          try_first_pass nullok
-auth       [default=die]               pam_faillock.so      authfail deny=8 unlock_time=60
-auth       required                    pam_faillock.so      authsucc deny=8 unlock_time=60
+auth       required                    pam_faillock.so      preauth deny=8 unlock_time=60 nodelay
+auth       [success=1 default=bad]     pam_unix.so          try_first_pass nullok nodelay
+auth       [default=die]               pam_faillock.so      authfail deny=8 unlock_time=60 nodelay
+auth       required                    pam_faillock.so      authsucc deny=8 unlock_time=60 nodelay
 account    required                    pam_unix.so

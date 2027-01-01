@@ -20,11 +20,11 @@ Rectangle {
     z: 5
     color: Tone.night ? (Look.black || Tone.clear ? "#14171d" : "#0c1c31") : "#fbfeff"
     radius: 13
-    onOpenChanged: { filter.text = ""; if (open && !photos) filter.input.forceActiveFocus(); }
+    onOpenChanged: { filter.text = ""; if (open && filter.visible) filter.input.forceActiveFocus(); }
     MouseArea { anchors.fill: parent; onWheel: wheel => wheel.accepted = true }
     BackButton { x: 16; y: 14; scale: 0.88; onUsed: chooser.open = false }
     PageText { x: 60; y: 14; height: 34; verticalAlignment: Text.AlignVCenter; size: 17; strong: true; text: chooser.title }
-    Field { id: filter; visible: !chooser.photos; onPage: true; anchors { right: parent.right; rightMargin: 20 } y: 16; width: Math.min(220, parent.width - 250); hint: "Search"; onEscaped: chooser.open = false; onAccepted: if (chooser.shown.length) { chooser.picked(chooser.shown[0].value); chooser.open = false; } }
+    Field { id: filter; visible: !chooser.photos && chooser.rows.length > 12; onPage: true; anchors { right: parent.right; rightMargin: 20 } y: 16; width: Math.min(220, parent.width - 250); hint: "Search"; onEscaped: chooser.open = false; onAccepted: if (chooser.shown.length) { chooser.picked(chooser.shown[0].value); chooser.open = false; } }
     PageText { visible: chooser.shown.length === 0; anchors.centerIn: parent; width: parent.width - 80; horizontalAlignment: Text.AlignHCenter; faint: true; text: chooser.none }
     ListView {
         id: list

@@ -1,0 +1,61 @@
+#!/bin/bash
+# How much room apps really take: with what they fetched later, what they keep for this person, and what they only put aside.
+#   glos-sizes ID=PACKAGE... ID=flat...   says for each: ID, the app, its games, its data, its cache (bytes, with tabs between)
+# A package only knows what it brought. Steam brings 20 MB and fetches the rest of itself into the home folder.
+export LC_ALL=C
+shopt -s nullglob nocasematch
+config=${XDG_CONFIG_HOME:-$HOME/.config} share=${XDG_DATA_HOME:-$HOME/.local/share} cache=${XDG_CACHE_HOME:-$HOME/.cache} keeps=${XDG_STATE_HOME:-$HOME/.local/state}
+big() { # bytes in all of these together. What two of them share counts once
+	(($#)) || { echo 0; return; }
+	du -scB1 -- "$@" 2>/dev/null | tail -1 | cut -f1
+}
+called() { # folders in $1 that are called like one of the names after it
+	local at name in=$1; shift
+	for at in "$in"/* "$in"/.[a-z]*; do
+		[[ -d $at && ! -L $at ]] || continue
+		for name; do [[ ${at##*/} != "$name" && ${at##*/} != ".$name" ]] || { printf '%s\n' "$at"; break; }; done
+	done
+}
+steam() { # the folder Steam lives in: itself, and the games in it and on other disks
+	local root=$1 at seen
+	local -A homes=(["$(readlink -f "$root")"]=1)
+	while IFS= read -r at; do [[ ! -d $at/steamapps ]] || homes["$(readlink -f "$at")"]=1; done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"$/\1/p' "$root"/{config,steamapps}/libraryfolders.vdf 2>/dev/null | sort -u)
+	games=0
+	for at in "${!homes[@]}"; do [[ ! -d $at/steamapps ]] || games=$((games + $(big "$at/steamapps"))); done
+	seen=0; [[ ! -d $root/steamapps ]] || seen=$(big "$root/steamapps")
+	app=$((app + $(big "$root") - seen))
+}
+for one; do
+	id=${one%%=*} from=${one#*=} app=0 games=0 data=0 aside=0
+	if [[ $from == flat ]]; then
+		own=()
+		for at in {/var/lib/flatpak,"$share/flatpak"}/app/"$id"/current/active; do own+=("$(readlink -f "$at")"); done
+		app=$(big "${own[@]}")
+		home=$HOME/.var/app/$id
+		if [[ -d $home ]]; then
+			aside=$(big "$home/cache"); data=$(($(big "$home") - aside))
+			for root in "$home"/{.local/share,data}/Steam; do
+				[[ -d $root && ! -L $root ]] || continue
+				inside=$(big "$root")
+				steam "$root"
+				((data -= inside, data > 0)) || data=0
+				break
+			done
+		fi
+	else
+		read -r n unit < <(pacman -Qi -- "$from" 2>/dev/null | sed -n 's/^Installed Size *: //p')
+		app=$(awk -v n="${n:-0}" -v u="${unit:-B}" 'BEGIN { m["B"] = 1; m["KiB"] = 1024; m["MiB"] = 1048576; m["GiB"] = 1073741824; printf "%d", n * m[u] }')
+		names=("$from" "$id" "${id##*.}")
+		[[ $from != firefox* ]] || names+=(mozilla)
+		mapfile -t all < <({ called "$config" "${names[@]}"; called "$share" "${names[@]}"; called "$keeps" "${names[@]}"; for name in "${names[@]}"; do [[ ! -d $HOME/.$name || -L $HOME/.$name ]] || echo "$HOME/.$name"; done; } | sort -u)
+		if [[ $from == steam* ]]; then
+			rest=()
+			for at in "${all[@]}"; do if [[ $at == "$share/steam" ]]; then steam "$at"; else rest+=("$at"); fi; done
+			all=("${rest[@]}")
+		fi
+		data=$(big "${all[@]}")
+		mapfile -t all < <(called "$cache" "${names[@]}")
+		aside=$(big "${all[@]}")
+	fi
+	printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$app" "$games" "$data" "$aside"
+done

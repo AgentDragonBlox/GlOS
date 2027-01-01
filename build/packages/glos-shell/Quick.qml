@@ -4,23 +4,20 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Going on without Enter: how many characters the person's own password has, learnt when it was last right. Only the number is
-// kept, in a file nobody else can read. The sign-in screen keeps its own (glos-people), as it cannot open anybody's home.
+// Going on without Enter: how many characters the person's own password has, noted whenever it was right or is changed. Only the
+// number is kept (glos-people). A wrong password does not change it, so the next right one goes on by itself again.
 Singleton {
     id: quick
     readonly property bool on: Settings.all.quickSignIn ?? true
     property int saved: 0
-    property int missed: 0
     readonly property int length: on ? saved : 0
-    readonly property string path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/glos/length"
+    function look(): void { known.running = true } // the sign-in screen or Settings may know better meanwhile
     function learn(n: int): void {
-        missed = 0;
         const now = on ? n : 0;
         if (now === saved) return;
         saved = now;
-        Quickshell.execDetached(["sh", "-c", 'umask 077; mkdir -p "${1%/*}" && echo "$2" >"$1"', "sh", path, String(now)]);
+        Quickshell.execDetached(["/usr/lib/glos/glos-people", "mine", String(now)]);
     }
-    function miss(): void { if (++missed >= 2) learn(0) } // it was changed somewhere else, so it is learnt anew
     onOnChanged: if (!on) learn(0)
-    FileView { path: quick.path; blockLoading: true; watchChanges: true; printErrors: false; onFileChanged: reload(); onLoaded: quick.saved = Number(text().trim()) || 0 }
+    Process { id: known; running: true; command: ["/usr/lib/glos/glos-people", "known"]; stdout: StdioCollector { onStreamFinished: quick.saved = Number(text.trim()) || 0 } }
 }

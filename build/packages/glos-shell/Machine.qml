@@ -52,7 +52,7 @@ Singleton {
     readonly property bool wifiOn: wifi !== null && Networking.wifiEnabled
     readonly property bool online: network !== null || cable !== null
     readonly property int signal: bars(network)
-    function bars(network: var): int { return !network ? 0 : network.signalStrength > 0.66 ? 3 : network.signalStrength > 0.33 ? 2 : 1 }
+    function bars(network: var): int { return !network ? 0 : network.signalStrength > 0.7 ? 4 : network.signalStrength > 0.5 ? 3 : network.signalStrength > 0.3 ? 2 : 1 }
     function isOpen(network: var): bool { return network.security === WifiSecurityType.Open || network.security === WifiSecurityType.Owe }
     readonly property bool wires: Networking.connectivity === NetworkConnectivity.Full || !Networking.canCheckConnectivity // the internet answers
     readonly property bool flight: !wifiOn && !bluetoothOn
@@ -69,9 +69,12 @@ Singleton {
     readonly property var battery: UPower.displayDevice
     readonly property bool hasBattery: battery?.isPresent && battery?.isLaptopBattery || false
     readonly property int charge: Math.round((battery?.percentage ?? 0) * 100)
-    readonly property bool charging: battery?.state === UPowerDeviceState.Charging || battery?.state === UPowerDeviceState.FullyCharged
+    readonly property bool held: battery?.state === UPowerDeviceState.PendingCharge // plugged in, but told to stop at 80%
+    readonly property bool charging: held || battery?.state === UPowerDeviceState.Charging || battery?.state === UPowerDeviceState.FullyCharged
+    readonly property bool plugged: charging || !UPower.onBattery // also when the charger is too weak to fill it
     readonly property bool saving: PowerProfiles.profile === PowerProfile.PowerSaver
     readonly property string left: {
+        if (held) return "Charging paused";
         const s = charging ? battery.timeToFull : battery?.timeToEmpty ?? 0;
         if (!s) return "";
         const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60);

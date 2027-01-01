@@ -1,7 +1,7 @@
 # Installs GlOS from a USB stick. Only the system on the stick has this package.
 
 pkgname=glos-installer
-pkgver=0.5.1
+pkgver=0.5.2
 pkgrel=1
 pkgdesc='The GlOS installer'
 arch=(any)

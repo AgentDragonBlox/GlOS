@@ -78,7 +78,6 @@ ShellRoot {
                 opacity: root.people.length && !root.ending ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 260 } }
                 onChosen: index => root.who = index
-                onForgets: Quickshell.execDetached(["/usr/lib/glos/glos-people", "length", person.login, "0"])
                 onEntered: word => { root.word = word; root.wrong = ""; root.told = false; root.asked = person.login; root.stop(); if (!root.feeling) Greetd.createSession(person.login); }
                 // Turned off before anybody signed in: the start went well, so the next one need not offer the earlier versions.
                 onPower: what => Quickshell.execDetached(["sh", "-c", `[ ${what} = sleep ] || [ -s /run/glos-up/tried ] || { echo up >/run/glos-up/desktop && sleep 1; }; systemctl ${({ off: "poweroff", restart: "reboot", sleep: "suspend" })[what]}`])

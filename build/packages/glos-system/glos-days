@@ -4,7 +4,7 @@
 #   look          for whoever is signed in: names what would change, and changes nothing
 #   take [apps]   as root: gets everything first, checks it, and only then installs it
 #   all [apps]    as root: the same with the drivers this computer needs. Ends with 10 when it should start again afterwards
-#   guard         as root, every three hours by itself: installs a day that repairs a security hole when it cannot wait.
+#   guard         as root, by itself at every start and then once a day: installs a day that repairs a security hole when it cannot wait.
 #                 That is a critical one, or any at all when this computer has not been brought up to date for a week
 #   alone yes|no  as root: whether guard may install
 #   from ADDRESS  as root: where the days are published
@@ -19,6 +19,7 @@ umask 022
 owner=/usr/share/pacman/keyrings/glos.gpg
 state=/var/lib/glos
 told=/run/glos/guard # one line for the desktop: waiting, installing, restart or done, how bad it is, and the number of the day
+looked=/run/glos/looked
 WEEK=$((7 * 86400))
 fail() { echo "$1" >&2; exit "${2:-1}"; }
 
@@ -73,12 +74,13 @@ sums() { # the lists of packages are the very ones the robot tried
 	done
 }
 sync_lists() { # words to put in front of pacman
+	local own=(); ((UID == 0)) || own=(--disable-sandbox-filesystem) # pacman can only lock itself in as the real root. Without this it gives up
 	rm -f "$dir/db.lck"
 	ln -sfn /var/lib/pacman/local "$dir/local"
-	"$@" pacman --config "$dir/pacman.conf" --dbpath "$dir" --logfile /dev/null -Sy >/dev/null 2>&1 || true
+	"$@" pacman --config "$dir/pacman.conf" --dbpath "$dir" --logfile /dev/null "${own[@]}" -Sy >/dev/null 2>&1 || true
 	sums && return 0
 	# pacman keeps a list that is newer than the one on the server, which is wrong after going back or a change of address.
-	"$@" pacman --config "$dir/pacman.conf" --dbpath "$dir" --logfile /dev/null -Syy >/dev/null 2>&1 || return 3
+	"$@" pacman --config "$dir/pacman.conf" --dbpath "$dir" --logfile /dev/null "${own[@]}" -Syy >/dev/null 2>&1 || return 3
 	sums || return 5
 }
 
@@ -126,6 +128,27 @@ trust() { # the robots of today may sign packages, and no others
 	cp "$dir/glos-keys" $state/keys
 }
 
+far() { { echo "$1" >/run/glos/far.new && mv /run/glos/far.new /run/glos/far; } 2>/dev/null || true; } # how much is done, for the bar in Settings
+fetching() { # bytes, up to: watches the packages arrive
+	local had now; had=$(du -sb /var/cache/pacman/pkg 2>/dev/null | cut -f1 || true)
+	while sleep 0.7; do
+		now=$(($(du -sb /var/cache/pacman/pkg 2>/dev/null | cut -f1 || echo 0) - ${had:-0}))
+		((now > 0)) || continue
+		far $((4 + ($2 - 4) * (now < $1 ? now : $1) / $1))
+	done
+}
+counting() { # packages, from: passes on what pacman says, and counts. Goes on when nobody listens any more, or pacman would stop halfway
+	local line n=0 end=$(($2 + (88 - $2) * 7 / 10))
+	trap '' PIPE TERM INT HUP
+	while IFS= read -r line; do
+		printf '%s\n' "$line" 2>/dev/null || true
+		if [[ $line =~ ^(\([\ 0-9/]+\)\ *)?(installing|upgrading|reinstalling|downgrading)\  ]]; then
+			n=$((n + 1)); far $(($2 + (end - $2) * (n < $1 ? n : $1) / ($1 > 0 ? $1 : 1)))
+		elif ((n)) && [[ $line =~ ^\(\ *([0-9]+)/([0-9]+)\) ]]; then
+			far $((end + (99 - end) * BASH_REMATCH[1] / BASH_REMATCH[2]))
+		fi
+	done
+}
 put_back() {
 	local code=$?
 	if [[ -d /run/glos/days-before ]]; then
@@ -140,7 +163,7 @@ put_back() {
 	exit "$code"
 }
 take() {
-	local new=1
+	local new=1 sizes count bytes top watcher
 	dir=/var/cache/glos-days
 	mkdir -p $dir $state /run/glos
 	exec 8>/run/glos/days.lock
@@ -154,8 +177,16 @@ take() {
 	trust || fail "The keys could not be taken up. Nothing was changed." 5
 	lists
 	sync_lists || { [[ $? == 3 ]] && fail "The packages could not be reached. Nothing was changed." 3 || fail "The packages are not the ones that were tried. Nothing was changed." 5; }
+	far 4
+	sizes=$(pacman --config $dir/pacman.conf --dbpath $dir --logfile /dev/null -Sup --needed --noconfirm --print-format %s "$@" 2>/dev/null | grep -E '^[0-9]+$' || true)
+	read -r count bytes < <(awk 'NF { n++; b += $1 } END { printf "%d %d\n", n, b }' <<<"$sizes")
+	top=$((6 + 54 * (bytes < 150000000 ? bytes : 150000000) / 150000000)) # a large download takes most of the time, a small one hardly any
+	if ((bytes)); then fetching "$bytes" "$top" 8>&- & watcher=$!; fi
 	# Everything is here and checked before the first change, so losing the internet halfway does no harm.
-	pacman --config $dir/pacman.conf --dbpath $dir --logfile /dev/null -Suw --needed --noconfirm --noprogressbar "$@" || fail "Not everything could be downloaded. Nothing was changed." 3
+	pacman --config $dir/pacman.conf --dbpath $dir --logfile /dev/null -Suw --needed --noconfirm --noprogressbar "$@" || new=3
+	[[ -z ${watcher:-} ]] || { kill "$watcher"; wait "$watcher"; } 2>/dev/null || true
+	((new != 3)) || fail "Not everything could be downloaded. Nothing was changed." 3
+	far "$top"
 	was=$(pacman -Q | sha256sum)
 	rm -rf /run/glos/days-before /run/glos/days-half
 	mkdir /run/glos/days-half
@@ -166,7 +197,7 @@ take() {
 	touch /run/glos/changing # from here on it must not be broken off
 	cp $dir/{mirrorlist,glos-mirrorlist} /etc/pacman.d/
 	cp $dir/sync/{core,extra,multilib,glos}.db /var/lib/pacman/sync/
-	pacman -Su --needed --noconfirm --noprogressbar "$@"
+	pacman -Su --needed --noconfirm --noprogressbar "$@" 2>&1 | counting "$count" "$top"
 	cp $dir/glos-day $state/day
 	rm -f $state/left $told
 	# Earlier versions are whole copies, so the old packages are of no use to them.
@@ -176,6 +207,8 @@ take() {
 all() {
 	local before was drivers
 	live() { pacman -Q linux hyprland hyprglass glos-shell glos-ui quickshell qt6-base mesa glibc systemd nvidia-utils 2>/dev/null || true; }
+	mkdir -p /run/glos; far 1
+	trap 'far "end $?"' EXIT
 	before=$(readlink -f "/usr/lib/modules/$(uname -r)" || true)
 	was=$(live)
 	# A card that was put in since the last time gets its driver too.
@@ -203,15 +236,21 @@ guard() {
 	[[ ! $(cat $told 2>/dev/null) =~ ^restart ]] || exit 0
 	place=$(setting place)
 	[[ -n $place ]] || exit 0
+	# Once after every start and then once a day, also when it slept in between, so the timer comes by more often. /run is empty after a start.
+	last=$(stat -c %Y $looked 2>/dev/null || echo 0)
+	(($(date +%s) - last >= 86400 || $(date +%s) < last)) || exit 0
 	dir=/var/cache/glos-days/guard
 	mkdir -p $dir $state /run/glos
-	fetch || exit 0 # Settings says so when somebody looks
+	fetch || exit 0 # tried again when the timer comes by
+	touch $looked
 	n=$(number $dir/glos-day)
 	worst=$(repairs | awk 'NR == 1 { print $1 }')
 	if (($n <= $(number $state/day))) || [[ -z $worst || $n == "$(cat $state/left 2>/dev/null)" ]]; then rm -f $told; exit 0; fi
 	last=$( (stat -c %Y $state/day $state/left 2>/dev/null || true) | sort -n | tail -1) # going back counts as well: whoever did wants to stay there for now
 	if [[ $(cat /etc/glos/alone 2>/dev/null) == no ]] || { [[ $worst != critical ]] && (($(date +%s) - ${last:-0} < WEEK)); } || ! strong; then
-		tell "waiting $worst $n"; exit 0
+		tell "waiting $worst $n"
+		[[ $worst != critical || $(cat /etc/glos/alone 2>/dev/null) == no ]] || rm -f $looked # it only waits for the charger or for Wi-Fi
+		exit 0
 	fi
 	tell "installing $worst $n"
 	(all) || code=$?

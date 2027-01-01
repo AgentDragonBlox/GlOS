@@ -110,7 +110,8 @@ SetPage {
                 }
             }
         }
-        SetRow { name: "Hours"; Choice { name: "Hours"; options: [{ value: false, name: "14:05" }, { value: true, name: "2:05 PM" }]; value: When.twelve; onPicked: v => Settings.set("clock12", v) } }
+        SetRow { name: "Clock format"; Choice { name: "Clock format"; options: [{ value: true, name: "12-hour" }, { value: false, name: "24-hour" }]; value: When.twelve; onPicked: v => Settings.set("clock12", v) } }
+        SetRow { name: "Date format"; help: "On the taskbar."; Choice { name: "Date format"; options: [{ value: "", name: "Words" }, { value: "dd/MM/yyyy", name: "DD/MM/YYYY" }, { value: "MM/dd/yyyy", name: "MM/DD/YYYY" }]; value: Settings.all.dateFormat ?? ""; onPicked: v => Settings.set("dateFormat", v) } }
     }
     SetChooser { id: cities; page: page; title: "Find a city"; none: "No city by that name."; rows: page.zones; value: page.zone; onPicked: value => page.move(value) }
 }

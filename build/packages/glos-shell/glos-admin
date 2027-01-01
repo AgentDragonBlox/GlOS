@@ -8,7 +8,7 @@ person() {
 	[[ ${PKEXEC_UID:-} =~ ^[1-9][0-9]*$ ]] || fail "Not asked by a person"
 	getent passwd "$PKEXEC_UID" | cut -d: -f1
 }
-fresh_word() { runuser -u greeter -- /usr/lib/glos/glos-people length "$1" 0 || true; } # the sign-in screen learns anew how long it is
+fresh_word() { runuser -u greeter -- /usr/lib/glos/glos-people length "$1" "${#2}" || true; } # so that it goes on without Enter from the first time on
 plain_name() { [[ -n $1 && ${#1} -le 60 && $1 != *[:,=$'\n']* ]] || fail "That name cannot be used"; }
 
 me=$(person) || exit 2
@@ -96,7 +96,7 @@ password) # the new one comes in by stdin, never on the command line
 	((${#new} >= least)) || fail "Use at least $least letters or numbers"
 	printf '%s\n' "$new" | /usr/lib/glos/glos-lock set "$me" # the disk first: when that fails, nothing has changed
 	printf '%s:%s\n' "$me" "$new" | chpasswd || exit 1
-	fresh_word "$me"
+	fresh_word "$me" "$new"
 	runuser -u "$me" -- /usr/lib/glos/glos-people open || true # the sign-in screen asks for it from now on
 	;;
 renew) # a new password for someone who forgot theirs
@@ -108,7 +108,7 @@ renew) # a new password for someone who forgot theirs
 	((${#new} >= least)) || fail "Use at least $least letters or numbers"
 	printf '%s\n' "$new" | /usr/lib/glos/glos-lock set "$login"
 	printf '%s:%s\n' "$login" "$new" | chpasswd || exit 1
-	fresh_word "$login"
+	fresh_word "$login" "$new"
 	;;
 add)
 	login=${2:-}
@@ -119,6 +119,7 @@ add)
 	((${#new} >= least)) || fail "Use at least $least letters or numbers"
 	useradd -m -c "$3" "$login"
 	printf '%s:%s\n' "$login" "$new" | chpasswd
+	fresh_word "$login" "$new"
 	printf '%s\n' "$new" | /usr/lib/glos/glos-lock set "$login" # so that they can start the computer too
 	;;
 forget) # someone else can no longer sign in; their files go to the person who asked
@@ -132,6 +133,7 @@ forget) # someone else can no longer sign in; their files go to the person who a
 	timeout 20 fprintd-delete "$login" &>/dev/null || true # many readers keep the fingers themselves
 	userdel "$login"
 	/usr/lib/glos/glos-lock forget "$login"
+	rm -f -- "/var/lib/glos/lengths/${login:?}"
 	rm -rf -- "/var/lib/fprint/${login:?}" # their fingers too, so nobody who gets that name later is opened by them
 	if [[ $home == /home/$login && -d $home && ! -L $home ]]; then
 		to="$mine/Files from $login"
@@ -148,8 +150,7 @@ recovery) # a new key for the locked disk. The one before stops working.
 	exec /usr/lib/glos/glos-lock recovery
 	;;
 charge) # stop charging at 80 percent, or not
-	[[ ${2:-} == 80 || ${2:-} == 100 ]] || fail "Only 80 or 100"
-	for limit in /sys/class/power_supply/BAT*/charge_control_end_threshold; do [[ -w $limit ]] && echo "$2" >"$limit"; done
+	exec /usr/lib/glos/glos-charge set "${2:-}"
 	;;
 *) fail "Unknown" ;;
 esac

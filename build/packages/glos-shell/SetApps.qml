@@ -51,10 +51,25 @@ SetPage {
                     else if (l[0] === "W" && l[3]) all[l[1]] = { win: l[2], size: Math.max(1, Math.round(l[3] / 1048576)) + " MB", needed: false, ours: false }; // a Windows app
                 }
                 page.facts = all;
+                const ask = Object.entries(all).filter(([id, f]) => !f.win).map(([id, f]) => id + "=" + (f.flat ? "flat" : f.pack));
+                if (ask.length && !count.running) { count.command = ["nice", "/usr/lib/glos/glos-sizes", ...ask]; count.running = true; }
                 if (page.asking) Qt.callLater(page.seek);
             }
         }
     }
+    // A package knows only what it brought itself. This counts what came later as well: { all, words }
+    property var real: ({})
+    Process {
+        id: count
+        stdout: SplitParser {
+            onRead: line => {
+                const [id, ...much] = line.split("\t"), [app, games, data, cache] = much.map(Number), sum = app + games + data + cache;
+                const parts = [["app", app], ["games", games], ["data", data], ["cache", cache]].filter(p => p[1] >= 500000);
+                page.real = Object.assign({}, page.real, { [id]: page.bytes(sum) + (parts.length > 1 ? " (" + parts.map(p => p[0] + " " + page.bytes(p[1])).join(", ") + ")" : "") });
+            }
+        }
+    }
+    function bytes(n: real): string { const [much, unit] = n >= 1e9 ? [n / 1e9, "GB"] : n >= 1e6 ? [n / 1e6, "MB"] : [n / 1e3, "KB"]; return (much >= 10 || unit === "KB" ? Math.round(much) : much.toFixed(1)) + " " + unit }
     // A Windows app can have more than one entry, and they go together.
     function others(app: var, place: string): string {
         const more = Apps.all.filter(a => a.entry && a.entry.id !== app.entry?.id && facts[a.entry.id]?.win === place).map(a => a.name);
@@ -227,7 +242,7 @@ SetPage {
                 app: modelData
                 name: asked ? "Uninstall " + called + "?" : called
                 bad: page.wrong === called
-                help: asked ? (fact.win ? "What it saved in its own place goes too" + page.others(modelData, fact.win) + ". Files in your folders stay." : "Your own files stay.") : bad ? "It could not be uninstalled." : fact ? page.size(fact.size) : ""
+                help: asked ? (fact.win ? "What it saved in its own place goes too" + page.others(modelData, fact.win) + ". Files in your folders stay." : "Your own files stay.") : bad ? "It could not be uninstalled." : page.real[modelData.entry?.id ?? modelData.ids[0]] ?? (fact ? page.size(fact.size) : "")
                 PageText { visible: page.going === one.called; faint: true; text: "Uninstalling\u2026" }
                 PageText { visible: one.fact?.needed ?? false; faint: true; text: one.fact?.ours ? "Part of GlOS" : "Needed by other apps" }
                 PageButton { visible: one.asked; name: "Keep"; onUsed: page.asking = "" }

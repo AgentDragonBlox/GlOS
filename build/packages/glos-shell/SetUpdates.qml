@@ -5,7 +5,7 @@ import Quickshell.Io
 SetPage {
     id: page
     title: "Updates"
-    help: Settings.all.updateLook === false ? "GlOS looks only when you ask." : "GlOS looks once a day."
+    help: Settings.all.updateLook === false ? "GlOS looks only when you ask." : "GlOS looks at every start."
     readonly property int count: Math.max(Updates.ready.length, Settings.all.updatesReady ?? 0)
     readonly property bool busy: Updates.state === "looking" || Updates.state === "installing"
     readonly property string looked: {
@@ -34,6 +34,7 @@ SetPage {
             : Updates.left && page.count ? "You went back from this version. A newer one comes when it has passed the tests."
             : Updates.repairs.length && page.count ? "Closes security holes in " + Updates.repaired() + "."
             : Updates.since && !page.count ? "Nothing newer has passed the tests since " + Qt.formatDate(new Date(Updates.since), "d MMMM") + "." : page.looked
+        part: Updates.state === "installing" ? Updates.part : 0
         PageButton { visible: !page.busy && Updates.state !== "restart" && Updates.state !== "nowhere"; blue: page.count === 0; name: page.count ? "Look again" : "Check now"; onUsed: Updates.check() }
         PageButton { visible: Updates.state === "restart"; blue: true; name: "Restart"; onUsed: Copies.startAgain() }
         PageButton { visible: !page.busy && page.count > 0 && Updates.state !== "restart"; blue: true; name: "Install"; onUsed: Updates.install() }
@@ -41,7 +42,7 @@ SetPage {
     SetGroup {
         SetRow { name: "Version"; PageText { strong: true; text: "GlOS " + (/^VERSION_ID="?([\w.]+)/m.exec(named.text())?.[1] ?? "") } }
         FileView { id: named; path: "/usr/share/glos/os-release"; blockLoading: true; printErrors: false }
-        SetRow { name: "Look every day"; help: "Tells you when an update is available."; Flip { name: "Look every day"; on: Settings.all.updateLook ?? true; onUsed: Settings.set("updateLook", !on) } }
+        SetRow { name: "Look for updates"; help: "At every start. While it stays on, security every day and the rest every week."; Flip { name: "Look for updates"; on: Settings.all.updateLook ?? true; onUsed: Settings.set("updateLook", !on) } }
         SetRow { name: "Install security updates automatically"; help: "Critical ones right away, others after a week without updates."; Flip { name: "Install security updates automatically"; on: Updates.alone; onUsed: Updates.leave(!on) } }
     }
     SetGroup {

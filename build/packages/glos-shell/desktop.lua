@@ -54,7 +54,7 @@ hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURC
 hl.bind("XF86MonBrightnessUp", hl.dsp.global("glos:brighter"), { repeating = true, locked = true })
 hl.bind("XF86MonBrightnessDown", hl.dsp.global("glos:dimmer"), { repeating = true, locked = true })
 
-function glos_power() hl.dispatch(hl.dsp.global("glos:power")) end -- its button, see fold.lua
+function glos_power() hl.dispatch(hl.dsp.global("glos:power")) end -- its button, pressed and let go: Hyprland tells which. See fold.lua
 
 -- What Settings can change about the mouse, the keyboard and the screen. The desktop calls these at each change.
 -- speed: 0 slow to 100 fast. keys: a layout such as "gb", or with a variant, "us:dvorak".

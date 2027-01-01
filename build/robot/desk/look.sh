@@ -54,6 +54,11 @@ layer glos-bar-tray || bad "The taskbar went away"
 # Signing in, with the same rules as the sign-in screen: the right password yes, a wrong one no.
 if /usr/local/lib/robot/pamtry glos-sign-in robot "$(</root/word)" >/dev/null 2>&1; then ok "Signing in works"; else bad "The right password does not sign in"; fi
 ! /usr/local/lib/robot/pamtry glos-sign-in robot wrong-one >/dev/null 2>&1 || bad "A wrong password signs in"
+# Looking for updates, as somebody without special rights: glos-days fetches a list, here from a folder, as there is no internet.
+if as bash -c 'days=${1:-/usr/lib/glos/glos-days}; dir=$(mktemp -d); mkdir $dir/{sync,from}; tar -czf $dir/from/robot.db -T /dev/null
+	{ sed "/^\[[^o]/,\$d" /etc/pacman.conf; printf "[robot]\nSigLevel = Never\nServer = file://%s/from\n" $dir; } >$dir/pacman.conf
+	eval "$(sed -n "/^sync_lists()/,/^}/p" $days)"; sums() { [[ -s $dir/sync/robot.db ]]; }
+	sync_lists fakeroot --' bash ${days:-}; then ok "Looking for updates works"; else bad "Nobody can look for updates"; fi
 for unit in pipewire wireplumber; do as systemctl --user -q is-active $unit || bad "$unit is not running, so there is no sound"; done
 systemctl -q is-active NetworkManager || bad "NetworkManager is not running"
 # The sign-in screen itself: without it nobody gets in. greetd signs somebody in by itself only once, so now it is shown.

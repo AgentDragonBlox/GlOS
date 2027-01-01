@@ -3,10 +3,10 @@
 # When the screen waits for a finger it answers with a mark instead of a password. If any of that is missing, the password counts.
 auth       [success=ignore ignore=ignore default=1] pam_exec.so quiet expose_authtok /usr/lib/glos/glos-finger
 auth       [success=4 ignore=ignore default=die] pam_exec.so quiet expose_authtok stdout /usr/lib/glos/glos-finger feel
-auth       required                    pam_faillock.so      preauth deny=8 unlock_time=60
-auth       [success=1 default=bad]     pam_unix.so          try_first_pass nullok
-auth       [default=die]               pam_faillock.so      authfail deny=8 unlock_time=60
-auth       required                    pam_faillock.so      authsucc deny=8 unlock_time=60
+auth       required                    pam_faillock.so      preauth deny=8 unlock_time=60 nodelay
+auth       [success=1 default=bad]     pam_unix.so          try_first_pass nullok nodelay
+auth       [default=die]               pam_faillock.so      authfail deny=8 unlock_time=60 nodelay
+auth       required                    pam_faillock.so      authsucc deny=8 unlock_time=60 nodelay
 auth       requisite                   pam_nologin.so
 auth       required                    pam_env.so
 auth       required                    pam_permit.so

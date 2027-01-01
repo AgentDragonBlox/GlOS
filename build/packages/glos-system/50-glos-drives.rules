@@ -1,5 +1,7 @@
+// The part a computer starts from is left out: whatever can write there decides what starts.
 // The owner of the computer opens a Windows drive in Files with one click, as a stick. The locked ones still need their own password.
 polkit.addRule(function(action, subject) {
 	if ((action.id == "org.freedesktop.udisks2.filesystem-mount-system" || action.id == "org.freedesktop.udisks2.encrypted-unlock-system") &&
-	    subject.active && subject.local && subject.isInGroup("wheel")) return polkit.Result.YES;
+	    subject.active && subject.local && subject.isInGroup("wheel") &&
+	    ["c12a7328-f81f-11d2-ba4b-00a0c93ec93b", "0xef"].indexOf(String(action.lookup("partition.type")).toLowerCase()) < 0) return polkit.Result.YES;
 });
