@@ -1,11 +1,11 @@
 -- How large everything is drawn. The drawing is 1440 by 810 units, and every screen starts at the size that comes closest.
 -- Left to itself, Hyprland goes by how fine a screen is, and then a 14 inch laptop shows a third less than it should.
 
--- A size works only if both sides stay whole, so this takes the nearest that does. It never makes things smaller than they are.
+-- A size works only if both sides stay whole, counted the way Hyprland counts, so this takes the nearest that does. It never makes things smaller than they are.
 function glos_fit(wide, high, size)
     local want, best = math.max(1, math.min(high / 810, wide / 1440)) * (size or 1) * 120, 120
     for n = 120, 480 do
-        if wide * 120 % n == 0 and high * 120 % n == 0 and math.abs(n - want) < math.abs(best - want) then best = n end
+        if wide / (n / 120) % 1 == 0 and high / (n / 120) % 1 == 0 and math.abs(n - want) < math.abs(best - want) then best = n end
     end
     return best / 120
 end

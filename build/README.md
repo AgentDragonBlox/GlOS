@@ -206,6 +206,10 @@ Two fingers belong to what is in the window, three or more to the window itself 
 - **Shortcuts.** `glos-link` opens `.desktop` files from the desktop and from Files. One that is not marked as runnable, such as a downloaded one, asks first and shows what it would run.
 - **Graphics driver.** Steam needs a Vulkan driver. The test bench uses the slow one that draws with the processor (`vulkan-swrast`). On a real computer `glos-drivers` chooses.
 
+## Rust
+
+Rust is part of GlOS: `glos-system` needs Arch's `rust`, and `make` and `pkgconf`, which many crates call for. It brings gcc and LLVM along, about 200 MB to fetch and 900 MB on the disk. Somebody who would rather have rustup can install that, as it counts as `rust` too. `glos-cargo.sh` lets programs from `cargo install` be found. The nightly test builds a small program with it.
+
 ## Windows apps
 
 Opening an `.exe` or `.msi` starts `glos-windows`, a small window of `glos-apps`. It reads the name, the maker, the picture and whether it is an installer from the file, without running it, and asks once. Then `/usr/lib/glos/glos-windows` does the rest: Wine runs the program, and what the installer puts into Windows' own start menu comes into ours. Settings, Apps uninstalls it.

@@ -236,11 +236,11 @@ MenuWindow {
                     Press {
                         id: way
                         required property var modelData
-                        readonly property bool on: PowerProfiles.profile === modelData.value
+                        readonly property bool on: Machine.mode === modelData.value
                         width: (ways.width - ways.spacing * (ways.all.length - 1)) / ways.all.length; height: 34
                         name: modelData.name
                         Accessible.checked: on
-                        onUsed: PowerProfiles.profile = modelData.value
+                        onUsed: Machine.setMode(modelData.value)
                         Slab {
                             anchors.fill: parent; radius: 12
                             glossy: way.on && !Look.black

@@ -45,6 +45,10 @@ end
 hl.bind("CTRL + SHIFT + escape", hl.dsp.exec_cmd("glos-monitor"))
 hl.bind("SUPER + F1", hl.dsp.exec_cmd("glos-settings Help"))
 hl.bind("CTRL + SHIFT + space", hl.dsp.global("glos:windows"))
+-- The Copilot key does nothing by itself. An app may take it: glos-set copilotKey "my-app --show"
+local function copilot() local does = glos_setting("copilotKey"); if does and does ~= "" then hl.dispatch(hl.dsp.exec_cmd(does)) end end
+hl.bind("XF86Assistant", copilot)
+hl.bind("SUPER + SHIFT + code:201", copilot) -- most laptops send this for it
 hl.bind("ALT + Tab", function()
     hl.dispatch(hl.dsp.window.cycle_next())
     hl.dispatch(hl.dsp.window.bring_to_top())

@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+# The screen's speed and size, for apps and scripts. What it changes is what Settings > Display shows, and it stays.
+#   glos-screen               tells about every screen, as JSON
+#   glos-screen rate 60       how many pictures a second
+#   glos-screen size 1920x1200
+# It means the laptop's own screen, or the one the taskbar is on. Another one is named at the end: glos-screen rate 60 HDMI-A-1
+import json, os, re, subprocess, sys
+
+
+def stop(why, code=1):
+    print(why, file=sys.stderr)
+    sys.exit(code)
+
+
+def look():
+    try:
+        told = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=5).stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        stop("There is no GlOS desktop here", 3)
+    screens = []
+    for m in told:
+        if m["name"] == "FALLBACK":
+            continue
+        modes = [(int(w), int(h), hz) for w, h, hz in re.findall(r"(\d+)x(\d+)@([\d.]+)Hz", " ".join(m.get("availableModes", [])))]
+        here = [hz for w, h, hz in modes if (w, h) == (m["width"], m["height"])]
+        screens.append({
+            "name": m["name"], "laptop": bool(re.match("eDP|LVDS|DSI", m["name"])), "width": m["width"], "height": m["height"],
+            "rate": round(m["refreshRate"]), "rates": sorted({round(float(hz)) for hz in here}),
+            "sizes": ["%dx%d" % s for s in sorted({(w, h) for w, h, _ in modes}, key=lambda s: -s[0] * s[1])],
+            "modes": modes, "says": re.sub(r"[^\w .-]", "", m.get("description") or "", flags=re.ASCII),
+        })
+    return screens
+
+
+def settings():
+    place = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    try:
+        with open(place + "/glos/settings.json") as file:
+            return json.load(file)
+    except (OSError, ValueError):
+        return {}
+
+
+def main(words):
+    screens = look()
+    if not words:
+        print(json.dumps([{k: v for k, v in s.items() if k not in ("modes", "says")} for s in screens], indent=1))
+        return
+    if len(words) not in (2, 3) or words[0] not in ("rate", "size"):
+        stop("Use: glos-screen [rate HZ | size WIDTHxHEIGHT] [screen]", 2)
+    chosen = settings()
+    name = words[2] if len(words) == 3 else next((s["name"] for s in screens if s["laptop"]), chosen.get("mainScreen"))
+    it = next((s for s in screens if s["name"] == name), screens[0] if len(words) == 2 and screens else None)
+    if not it:
+        stop("There is no screen with that name")
+
+    if words[0] == "rate":
+        fits = [m for m in it["modes"] if m[:2] == (it["width"], it["height"]) and str(round(float(m[2]))) == words[1]]
+        done = str(it["rate"]) == words[1]
+    else:
+        fits = [m for m in it["modes"] if "%dx%d" % m[:2] == words[1]]
+        done = "%dx%d" % (it["width"], it["height"]) == words[1]
+    if not fits:
+        stop("This screen cannot do that: " + words[1])
+    if done:
+        return
+    mode = "%dx%d@%s" % max(fits, key=lambda m: float(m[2]))
+
+    # Screens.qml keeps them as "name|what it calls itself|mode|size|side of the main screen|how far along it", with ; between.
+    kept = dict((s.split("|")[0], s.split("|")) for s in (chosen.get("screens") or "").split(";") if s.count("|") == 5)
+    mine = kept.get(it["name"])
+    if not mine or (mine[1] and it["says"] and mine[1] != it["says"]):
+        mine = [it["name"], it["says"], "", "", "right", "0"]
+    mine[2] = mode
+    kept[it["name"]] = mine
+    sys.exit(subprocess.run(["glos-set", "screens", ";".join("|".join(s) for s in kept.values())]).returncode)
+
+
+main(sys.argv[1:])

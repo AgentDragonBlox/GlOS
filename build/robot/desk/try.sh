@@ -35,6 +35,12 @@ echo '{"screenOff":0,"sleepAfter":0,"updateLook":false}' >$root/home/robot/.conf
 install -Dm755 "$here/look.sh" $root/usr/local/lib/robot/look.sh
 cp "$here/pamtry.c" $room/root/; arch-chroot $room gcc -o /root/pamtry /root/pamtry.c -lpam </dev/null
 install -m755 $room/root/pamtry $root/usr/local/lib/robot/pamtry
+# Rust is part of GlOS, so it has to build a program that runs.
+echo 'fn main() { println!("glass"); }' >$root/root/try.rs
+[[ $(inside bash -c 'cd /root && rustc -O try.rs && ./try' 2>&1 | tee $work/rust.log) == glass ]] || { tail -5 $work/rust.log; fail "Rust"; }
+inside cargo --version >/dev/null || fail "Rust's cargo"
+rm -f $root/root/try $root/root/try.rs
+say "Rust builds a program"
 cat >$root/etc/systemd/system/robot-look.service <<-UNIT
 	[Unit]
 	After=greetd.service

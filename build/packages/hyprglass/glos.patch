@@ -112,7 +112,7 @@ index b1714e4..137aef8 100644
  
      out += std::format(
          "\n  {:<14} {:>8} {:>10} {:>12} {:>9} {:>9} {:>10} {:>9} {:>12} {:>10} {:>10} {:>11} {:>10} {:>12} {:>11} {:>11} {:>10} {:>11} {:>11} {:>10} {:>12} {:>11} {:>11} {:>13} {:>14} {:>14}\n",
-diff --git a/b/src/Ease.cpp b/src/Ease.cpp
+diff --git b/src/Ease.cpp b/src/Ease.cpp
 new file mode 100644
 index 0000000..8ce5a05
 --- /dev/null
@@ -417,7 +417,7 @@ index 0000000..8ce5a05
 +}
 +
 +} // namespace Glos::Ease
-diff --git a/b/src/Ease.hpp b/src/Ease.hpp
+diff --git b/src/Ease.hpp b/src/Ease.hpp
 new file mode 100644
 index 0000000..b593353
 --- /dev/null
@@ -1220,12 +1220,12 @@ index 7bea61b..35917e8 100644
      bool           renderPassAddSymbolFound         = false; // for the failure notification text
      bool           renderPassAddHookFailureNotified = false;
  
-diff --git a/b/src/Glos.cpp b/src/Glos.cpp
+diff --git b/src/Glos.cpp b/src/Glos.cpp
 new file mode 100644
-index 0000000..ef6827f
+index 0000000..f380b9c
 --- /dev/null
 +++ b/src/Glos.cpp
-@@ -0,0 +1,2254 @@
+@@ -0,0 +1,2262 @@
 +#include <any>
 +#include <array>
 +#include <chrono>
@@ -1800,22 +1800,15 @@ index 0000000..ef6827f
 +float inset(vec2 p, vec2 size, float r, vec2 move, float soft, float grow) {
 +    return 1.0 - inside(p - move - grow, size - 2.0 * grow, max(r - grow, 0.0), soft);
 +}
-+float streak(float t, float a, float b, float bright, float faint) {
-+    return smoothstep(a, a + 0.004, t) * (1.0 - smoothstep(b, b + 0.004, t)) * mix(bright, faint, clamp((t - a) / (b - a), 0.0, 1.0));
-+}
 +void main() {
 +    vec2 p = v_texcoord * full;
 +    float day = 1.0 - dim;
-+    vec2 way = vec2(0.92718, 0.37461);
-+    float t = dot(p - full * 0.5, way) / (full.x * way.x + full.y * way.y) + 0.5;
-+    float shine = streak(t, 0.08, 0.19, mix(0.10, 0.26, day), 0.04) + streak(t, 0.24, 0.30, mix(0.07, 0.20, day), 0.02)
-+                + streak(t, 0.68, 0.82, mix(0.08, 0.22, day), 0.03);
 +    float glow = 0.4 * max(1.0 - length(p - pointer) / 300.0, 0.0);
 +    float dark = (1.0 - inset(p, full, radius, vec2(0.0, 1.5), 1.0, 0.0) * mix(0.60, 0.95, day))
 +               * (1.0 - inset(p, full, radius, vec2(0.0), 0.0, 1.0) * mix(0.22, 0.42, day))
 +               * (1.0 - inset(p, full, radius, vec2(0.0, -12.0), 18.0, -12.0) * mix(0.30, 0.70, day));
 +    if (plain > 0.5) dark = 1.0;
-+    float light = 1.0 - dark * (1.0 - glow) * (1.0 - shine);
++    float light = 1.0 - dark * (1.0 - glow);
 +    fragColor = (vec4(light) + vec4(tint.rgb * tint.a, tint.a) * (1.0 - light)) * inside(p, full, radius, 0.0) * alpha;
 +}
 +)GLSL";
@@ -2139,6 +2132,21 @@ index 0000000..ef6827f
 +    const auto surface = window->wlSurface() ? window->wlSurface()->resource() : nullptr;
 +    const auto same    = [&](const auto& manager) { return manager && surface && manager->client() == surface->client(); };
 +    return std::ranges::any_of(PROTO::serverDecorationKDE->m_managers, same) || std::ranges::any_of(PROTO::xdgDecoration->m_managers, same);
++}
++
++// An app made with the GlOS pieces (glos-ui), whoever wrote it. It draws its whole frame itself, but Qt does not say so.
++bool speaksGlass(const PHLWINDOW& window) {
++    const auto surface = window->wlSurface() ? window->wlSurface()->resource() : nullptr;
++    bool       speaks  = false;
++    if (surface && surface->client())
++        wl_client_for_each_resource(surface->client(), [](wl_resource* resource, void* data) {
++            const char* name = wl_resource_get_class(resource);
++            if (!name || std::string_view{name} != "hyprglass_item_manager_v1")
++                return WL_ITERATOR_CONTINUE;
++            *static_cast<bool*>(data) = true;
++            return WL_ITERATOR_STOP;
++        }, &speaks);
++    return speaks;
 +}
 +
 +// One that insists on its own frame, as ours do, is left alone.
@@ -3193,7 +3201,7 @@ index 0000000..ef6827f
 +        const auto box    = window->backend().geometry().box;
 +        const bool shadow = box.x > 0 || box.y > 0;
 +        notes->shadow     = notes->shadow || shadow;
-+        const bool own    = notes->shadow || !saysFrame(window);
++        const bool own    = notes->shadow || (!saysFrame(window) && !speaksGlass(window));
 +        if (own != notes->own || shadow) {
 +            notes->own = own;
 +            tellFilled(window, own || notes->filled);
@@ -3480,7 +3488,7 @@ index 0000000..ef6827f
 +}
 +
 +} // namespace Glos
-diff --git a/b/src/Glos.hpp b/src/Glos.hpp
+diff --git b/src/Glos.hpp b/src/Glos.hpp
 new file mode 100644
 index 0000000..1c32200
 --- /dev/null

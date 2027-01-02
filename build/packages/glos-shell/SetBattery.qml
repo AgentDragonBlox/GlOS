@@ -60,8 +60,8 @@ SetPage {
             Choice {
                 name: "Power"
                 options: [{ value: PowerProfile.PowerSaver, name: "Saver" }, { value: PowerProfile.Balanced, name: "Balanced" }, ...(PowerProfiles.hasPerformanceProfile ? [{ value: PowerProfile.Performance, name: "Fast" }] : [])]
-                value: PowerProfiles.profile
-                onPicked: v => PowerProfiles.profile = v
+                value: Machine.mode
+                onPicked: v => Machine.setMode(v)
             }
         }
         SetRow { visible: Machine.hasBattery; name: "Show the charge on the taskbar"; Flip { name: "Show the charge on the taskbar"; on: Desk.cellSays; onUsed: Settings.set("barCharge", !on) } }

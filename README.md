@@ -10,12 +10,17 @@ A Linux desktop made of glass, built on Arch Linux and Hyprland.
 - Disk lock, backup, firewall, virus scanner, printing, phone link, several desktops and screens
 - Windows apps through Wine, with WebView2 from Microsoft for those that need it
 - Touchscreen gestures, a keyboard on the screen, and a picture that turns with the laptop
+- Rust, ready to use: `cargo new`, `cargo run`
 - Its own sounds of glass and water
 - No telemetry
 
 ## Updates
 
 Every night a robot here takes the newest Arch and Hyprland, builds the glass for them and tries the whole desktop. Only what works is published under Releases, for computers that have GlOS. How that works, and how everything is built, is in [build/README.md](build/README.md).
+
+## For people who make apps
+
+How to give an app the glass, the colours and the sizes of GlOS, in any language: [docs/apps.md](docs/apps.md).
 
 ## Licence
 

@@ -1,16 +1,16 @@
 # What GlOS does around the desktop: earlier versions and the start-up menu.
 
 pkgname=glos-system
-pkgver=0.13.1
+pkgver=0.14.0
 pkgrel=1
-pkgdesc='GlOS system: earlier versions, the start-up menu, the boot screen, the drivers, the volumes, other drives and printing'
+pkgdesc='GlOS system: earlier versions, the start-up menu, the boot screen, the drivers, the volumes, other drives, printing and Rust'
 arch=(any)
 license=(GPL-3.0-or-later)
-depends=(avahi bash btrfs-progs cryptsetup cups cups-filters curl fakeroot gnupg ipp-usb keyutils libarchive nss-mdns pacman glos-start linux linux-lts mkinitcpio nftables snapper plymouth polkit poppler sane sane-airscan systemd sudo udisks2 util-linux zram-generator)
+depends=(avahi bash btrfs-progs cryptsetup cups cups-filters curl fakeroot gnupg ipp-usb keyutils libarchive make nss-mdns pacman pkgconf glos-start linux linux-lts mkinitcpio nftables rust snapper plymouth polkit poppler sane sane-airscan systemd sudo udisks2 util-linux zram-generator)
 options=(!debug)
 install=glos-system.install
-source=(os-release 94-glos-name.hook glos-wall glos-wall.service glos-lock glos-lock.service glos-lock-match.service glos-keys.path glos-keys.service glos-printer glos-printer.service 70-glos-printer.rules glos.convs glos-days glos-guard.service glos-guard.timer updates glos.gpg glos-trusted glos-revoked glos-cards zram-generator.conf 90-glos-memory.conf 90-glos-safe.conf sudoers glos-plymouth-quit.conf boot-pictures.tar.gz glos.plymouth glos.script mkinitcpio-glos.conf cmdline start-menu.png glos-proven.path glos-proven.service glos-tmpfiles.conf glos-copies glos-drivers glos-volumes glos-volumes.service glos-clock glos-clock.path glos-clock.service glos-drive glos-drive-look 50-glos-drives.rules org.glos.drive.policy mount_options.conf snapper-root start-menu.conf glos-copies.service 00-glos-1-update.hook 00-glos-2-install.hook 00-glos-3-remove.hook 95-glos-after.hook)
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
+source=(os-release glos-cargo.sh 94-glos-name.hook glos-wall glos-wall.service glos-lock glos-lock.service glos-lock-match.service glos-keys.path glos-keys.service glos-printer glos-printer.service 70-glos-printer.rules glos.convs glos-days glos-guard.service glos-guard.timer updates glos.gpg glos-trusted glos-revoked glos-cards zram-generator.conf 90-glos-memory.conf 90-glos-safe.conf sudoers glos-plymouth-quit.conf boot-pictures.tar.gz glos.plymouth glos.script mkinitcpio-glos.conf cmdline start-menu.png glos-proven.path glos-proven.service glos-tmpfiles.conf glos-copies glos-drivers glos-volumes glos-volumes.service glos-clock glos-clock.path glos-clock.service glos-drive glos-drive-look 50-glos-drives.rules org.glos.drive.policy mount_options.conf snapper-root start-menu.conf glos-copies.service 00-glos-1-update.hook 00-glos-2-install.hook 00-glos-3-remove.hook 95-glos-after.hook)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP) # our own files, from this folder
 
 package() {
 	install -Dm755 glos-copies glos-drivers glos-cards glos-volumes glos-days glos-clock glos-drive glos-drive-look glos-printer glos-lock glos-wall -t "$pkgdir/usr/lib/glos/"
@@ -19,6 +19,7 @@ package() {
 	install -Dm644 org.glos.drive.policy -t "$pkgdir/usr/share/polkit-1/actions/"
 	install -Dm644 50-glos-drives.rules -t "$pkgdir/usr/share/polkit-1/rules.d/"
 	install -Dm644 70-glos-printer.rules -t "$pkgdir/usr/lib/udev/rules.d/"
+	install -Dm644 glos-cargo.sh -t "$pkgdir/etc/profile.d/"
 	install -Dm644 glos.convs -t "$pkgdir/usr/share/cups/mime/"
 	install -Dm644 mount_options.conf -t "$pkgdir/etc/udisks2/"
 	install -Dm644 mkinitcpio-glos.conf "$pkgdir/etc/mkinitcpio.conf.d/glos.conf"

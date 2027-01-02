@@ -80,7 +80,21 @@ Singleton {
     readonly property bool held: battery?.state === UPowerDeviceState.PendingCharge // plugged in, but told to stop at 80%
     readonly property bool charging: held || battery?.state === UPowerDeviceState.Charging || battery?.state === UPowerDeviceState.FullyCharged
     readonly property bool plugged: charging || !UPower.onBattery // also when the charger is too weak to fill it
-    readonly property bool saving: PowerProfiles.profile === PowerProfile.PowerSaver
+    // An app for this laptop may set modes that the power service does not know and keeps quiet about: the fastest one of
+    // some laptops, and one of its own.
+    FileView { id: firm; path: "/sys/firmware/acpi/platform_profile"; printErrors: false; watchChanges: true; onFileChanged: reload() }
+    readonly property string unknown: /^(custom|max-power)$/.exec(firm.loaded ? firm.text().trim() : "")?.[0] ?? ""
+    readonly property int mode: unknown === "custom" ? -1 : unknown ? PowerProfile.Performance : PowerProfiles.profile // -1: none of the three
+    function setMode(to: int): void {
+        onward.stop();
+        if (to === mode) return;
+        if (!unknown || PowerProfiles.profile !== to) { PowerProfiles.profile = to; return; }
+        onward.to = to; // the service thinks it is there already, so it has to go by way of another one
+        PowerProfiles.profile = to !== PowerProfile.Balanced ? PowerProfile.Balanced : PowerProfiles.hasPerformanceProfile ? PowerProfile.Performance : PowerProfile.PowerSaver;
+        onward.start();
+    }
+    Timer { id: onward; property int to; interval: 250; onTriggered: PowerProfiles.profile = to }
+    readonly property bool saving: mode === PowerProfile.PowerSaver
     readonly property bool filling: battery?.state === UPowerDeviceState.Charging
     readonly property int watts: filling ? Math.round(Math.abs(battery.changeRate)) : 0 // what goes into the battery. 0 where the computer does not tell
     property int limit: 0 // what the battery stops at, or 0 when it cannot be told to
@@ -112,8 +126,8 @@ Singleton {
         const clock = [...(h ? [h + " h"] : []), ...(m ? [m + " min"] : [])].join(" ");
         return !filling ? clock + " left" : (stop < 100 ? stop + "% in " : "Full in ") + clock;
     }
-    readonly property bool fast: PowerProfiles.profile === PowerProfile.Performance
-    function flipSaving(): void { PowerProfiles.profile = saving ? PowerProfile.Balanced : PowerProfile.PowerSaver }
+    readonly property bool fast: mode === PowerProfile.Performance
+    function flipSaving(): void { setMode(saving ? PowerProfile.Balanced : PowerProfile.PowerSaver) }
     // ---- Screen. A laptop has a real backlight; other screens are dimmed in the picture itself.
     property bool backlight: false
     property int lamp: 100
